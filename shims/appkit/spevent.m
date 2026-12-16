@@ -723,6 +723,12 @@ static void sp_pointer_lock_update(void) {
 
 // ---- the UIKit side: the scene's root view collects input
 
+#if !TARGET_OS_VISION
+#include "apb/AKHostLocalization.m"
+#include "apb/TouchGamepadLayout.m"
+#include "apb/TouchHaptics.m"
+#include "apb/TouchGamepad.m"
+#endif
 @interface SPInputView : UIView <UIPointerInteractionDelegate, UIEditMenuInteractionDelegate>
 @end
 
@@ -733,6 +739,7 @@ static void sp_keyboard_focus(BOOL known, CGRect box);  // sphover.m: from the S
 static BOOL sp_keyboard_up(void);
 static void sp_keyboard_forget(void);
 static void sp_keyboard_touched(CGPoint at);  // UIKit, in this view
+static void sp_kb_press(unsigned short mac, NSString *chars, BOOL synced);
 static void sp_kb_button_update(void);        // the Keyboard button: shown or not
 #endif
 
@@ -829,6 +836,10 @@ static double sp_chord_window(void) {
 #endif
 
 @implementation SPInputView {
+#if !TARGET_OS_VISION
+    AKTouchGamepad *_apbPad;
+    UIButton *_apbButton;
+#endif
     NSMutableArray<UITouch *> *_touches;  // the touches down, acting as the mouse
     NSMutableArray<UITouch *> *_chord;    // fingers landed together, pressing nothing until resolved
     NSMapTable<UITouch *, NSValue *> *_chord_at;      // where each of them landed
@@ -1041,10 +1052,14 @@ static double sp_chord_window(void) {
 }
 #endif
 
+#if !TARGET_OS_VISION
+#include "apb/Host.inc"
+#endif
 - (void)didMoveToWindow {
     [super didMoveToWindow];
     if (self.window) [self becomeFirstResponder];
 #if !TARGET_OS_VISION
+    if (!self.window) [self apbAttach]; // teardown
     // The Keyboard button's first showing: nothing else updates it before the keyboard's first use (the
     // strip, which would, never shows on the login and character screens). Next turn, once this view is
     // the root view controller's.
@@ -1341,6 +1356,14 @@ static double sp_chord_window(void) {
     [self pressesEnded:presses withEvent:event];
 }
 @end
+
+// The launcher's early window exists before SP_SYSTEM_FLAVOR is set.
+static void sp_apb_layer_ready(void) {
+#if !TARGET_OS_VISION
+    UIView *host = sp_window.rootViewController.view;
+    if ([host isKindOfClass:SPInputView.class]) [(SPInputView *)host apbAttach];
+#endif
+}
 
 static UIViewController *sp_make_root_view_controller(void) {
     UIViewController *vc = [[SPRootViewController alloc] init];

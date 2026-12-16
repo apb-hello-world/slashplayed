@@ -11,7 +11,7 @@ case $PLATFORM in
   ios) CC="xcrun --sdk iphoneos clang -target arm64-apple-ios26.0" ;;
   *) echo "$0: unknown platform '$PLATFORM'" >&2; exit 1 ;;
 esac
-$CC -fobjc-arc -dynamiclib -O1 -Wno-objc-root-class libspAppKit.m -o "$OUT/libspAppKit.dylib" -install_name @rpath/libspAppKit.dylib -framework Foundation -Wl,-reexported_symbols_list,libspAppKit.reexports -framework UIKit -framework UIKit
+$CC -fobjc-arc -dynamiclib -O1 -Wno-objc-root-class libspAppKit.m -o "$OUT/libspAppKit.dylib" -install_name @rpath/libspAppKit.dylib -framework Foundation -Wl,-reexported_symbols_list,libspAppKit.reexports -framework UIKit -framework UIKit -framework QuartzCore
 $CC -fobjc-arc -dynamiclib -O1 -Wno-objc-root-class libspApplicationServices.m -o "$OUT/libspApplicationServices.dylib" -install_name @rpath/libspApplicationServices.dylib -framework Foundation 
 $CC -fobjc-arc -dynamiclib -O1 -Wno-objc-root-class libspAudioToolbox.m -o "$OUT/libspAudioToolbox.dylib" -install_name @rpath/libspAudioToolbox.dylib -framework Foundation -Wl,-reexport_framework,AudioToolbox
 $CC -fobjc-arc -dynamiclib -O1 -Wno-objc-root-class libspAudioUnit.m -o "$OUT/libspAudioUnit.dylib" -install_name @rpath/libspAudioUnit.dylib -framework Foundation 

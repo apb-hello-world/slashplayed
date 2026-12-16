@@ -578,6 +578,8 @@ def main():
                     pass  # libSystem is always linked
                 else:
                     link.append(f"-framework {bucket.short_name(prov)}")
+        if name == "libspAppKit":
+            link.append("-framework QuartzCore")
         builds.append((name, link))
 
     with open(os.path.join(shim_dir, "rewrite-map.txt"), "w") as fh:

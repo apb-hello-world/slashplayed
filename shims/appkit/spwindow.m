@@ -306,11 +306,13 @@ static void sp_set_rect(id obj, void *key, CGRect r) {
 // game rect of the UIKit window, the one content view there is. The present hook (sp_hover_attach) goes
 // in with it, and the loading screen comes down at the first present, so neither may happen for a layer
 // off screen.
+static void sp_apb_layer_ready(void); // spevent.m
 static void sp_layer_show(CALayer *l) {
     l.frame = sp_game_rect();
     l.contentsScale = sp_scale;
     [sp_window.rootViewController.view.layer addSublayer:l];
     sp_hover_attach(l);
+    sp_apb_layer_ready();
 }
 
 // On visionOS UIKit starts at +sharedApplication, and the scene usually connects before the client sets

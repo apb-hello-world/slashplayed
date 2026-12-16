@@ -738,6 +738,7 @@ static CGPoint sp_kb_touched = {NAN, NAN};  // UIKit, in the game's view
 
 static void sp_kb_button_update(void) {
     UIView *host = sp_window.rootViewController.view;
+    if ([host isKindOfClass:SPInputView.class]) [(SPInputView *)host apbKeyboard:sp_keyboard_up()];
     BOOL show = !sp_kb_strip_seen && !sp_keyboard_up() && !GCKeyboard.coalescedKeyboard &&
                 [host isKindOfClass:SPInputView.class];
     if (show && !sp_kb_button) {
