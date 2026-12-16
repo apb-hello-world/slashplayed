@@ -108,6 +108,7 @@ rm -f "$RES/jit.py"  # bundled while the Mac's lldb did the prepare
 # each game's folder. The loose copies are from before, when the companion copied them to the device itself.
 rm -rf "${RES:?}/SPHover" "${RES:?}/SPMovie" "${RES:?}/addons"
 for a in SPHover SPMovie SPKeyboard; do mkdir -p "$RES/addons/$a" && cp "$ROOT/addon/$a/$a.toc" "$ROOT/addon/$a/$a.lua" "$RES/addons/$a/"; done
+cp -R "$ROOT/addon/WolkaraRoue" "$RES/addons/"
 
 # The stub project goes in as a generated .xcodeproj with its sources beside it (xcodegen writes paths
 # relative to the project, so the copy works wherever the app is).

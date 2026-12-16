@@ -5,8 +5,7 @@ import SwiftUI
 struct CompanionApp: App {
     @NSApplicationDelegateAdaptor private var delegate: AppDelegate
     private let pipeline = Pipeline.shared
-    /// Created at launch, so Sparkle's scheduled checks start with the app.
-    private let updater = Updater.shared
+    @ObservedObject private var updater = Updater.shared
     @State private var onboarding = Onboarding(pipeline: Pipeline.shared)
     @AppStorage(Onboarding.doneKey) private var onboarded = false
     /// Help > Setup Assistant, for this session only: quitting during it doesn't bring it back at the next
@@ -17,21 +16,23 @@ struct CompanionApp: App {
     var body: some Scene {
         Window("Slashplayed Companion", id: "main") {
             // Onboarding until the user gets through it once; Help > Setup Assistant brings it back.
-            if onboarded && !rerunningSetup {
-                ContentView(pipeline: pipeline)
-            } else {
-                OnboardingView(setup: onboarding) {
-                    onboarded = true
-                    rerunningSetup = false
+            Group {
+                if onboarded && !rerunningSetup {
+                    ContentView(pipeline: pipeline)
+                } else {
+                    OnboardingView(setup: onboarding) {
+                        onboarded = true
+                        rerunningSetup = false
+                    }
                 }
-            }
+            }.modifier(UpstreamNotice())
         }
         .windowResizability(.contentSize)
         .commands {
             CommandGroup(replacing: .appInfo) {
                 Button("About Slashplayed Companion") { About.show() }
-                Button("Check for Updates…") { updater.checkForUpdates() }
-                    .disabled(!updater.canCheckForUpdates)
+                Button("Check Upstream…") { updater.checkForUpdates() }
+                    .disabled(updater.checking)
             }
             CommandGroup(replacing: .help) {
                 Button("Setup Assistant…") { rerunningSetup = true }
@@ -146,7 +147,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if CommandLine.arguments.contains("-pull-logs") { Pipeline.shared.pullDeviceLogs() }
         // -export-diagnostics: write the diagnostics zip into ~/Library/Logs/Slashplayed/diagnostics/.
         if CommandLine.arguments.contains("-export-diagnostics") { Pipeline.shared.exportDiagnostics() }
-        // -check-for-updates: what the menu item does (Sparkle shows the result).
+        // -check-for-updates: what the menu item does (show upstream status).
         if CommandLine.arguments.contains("-check-for-updates") { Updater.shared.checkForUpdates() }
     }
 

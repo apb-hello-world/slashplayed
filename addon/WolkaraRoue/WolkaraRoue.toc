@@ -1,0 +1,26 @@
+## Interface: 16001
+## Title: WolkaraRoue Mobile UI
+## Notes: Touch spell wheels, shortcuts, health bars and chat for Forever.
+## Author: ExoGroupe
+## Version: 0.6.1
+## SavedVariablesPerCharacter: WolkaraRoueDB
+
+Core.lua
+Save.lua
+Scale.lua
+Actions.lua
+Picker.lua
+Wheels.lua
+Free.lua
+Turn.lua
+Menu.lua
+Shortcuts.lua
+Hud.lua
+Bags.lua
+Windows.lua
+Minimap.lua
+Objectives.lua
+Chat.lua
+Blizzard.lua
+Settings.lua
+Bindings.lua

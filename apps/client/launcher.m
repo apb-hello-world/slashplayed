@@ -796,6 +796,14 @@ int main(int argc, char **argv) {
                     [NSHomeDirectory() stringByAppendingPathComponent:[NSString stringWithFormat:@"Documents/_%@_", flavor]],
                     TARGET_OS_VISION, &addons);
     say(addons);
+#if !TARGET_OS_VISION
+    if ([flavor isEqualToString:@"forever"]) {
+        // A new install needs native gamepad input. Preserve an explicit setting.
+        if (!config_seed(flavor, @[@[@"GamePadEnable", @"1"]])) say(@"Unable to seed GamePadEnable");
+        extern void apb_sync_mobile(void);
+        apb_sync_mobile();
+    }
+#endif
     launch_arguments(flavor, &argc, &argv);
     // Whether a newer build is out than the client's (sppatch.m), and Update if the person wants it, which puts
     // the new build's slice in place. Before the sign-in, so nobody signs in to then be told, and before the

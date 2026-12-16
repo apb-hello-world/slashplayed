@@ -106,8 +106,8 @@ final class Pipeline {
     /// Space the last sync listed for deletion (unticked games' archives, old indexes), freed when the
     /// client next starts.
     private(set) var pendingFree: Int64 = 0
-    /// An action (Play through the game session, a sync, a build, an export) is running. Sparkle holds a
-    /// scheduled update prompt until it's false again (Updater).
+    /// An action (Play through the game session, a sync, a build, an export) is running. Hold the
+    /// upstream notification until the companion is idle.
     private(set) var isBusy = false {
         didSet { if isBusy != oldValue { Updater.shared.busyChanged(isBusy) } }
     }

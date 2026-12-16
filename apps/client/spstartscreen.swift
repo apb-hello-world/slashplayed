@@ -207,6 +207,7 @@ private final class StartModel: ObservableObject {
 
 private struct StartView: View {
     @ObservedObject var model: StartModel
+    @State private var offerMobile = false
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var logo = CGSize.zero  // the header's size, as last laid out
     @State private var games: CGFloat = 0  // the games' height at the column's width, as last laid out
@@ -241,13 +242,39 @@ private struct StartView: View {
             }
         }
         .background(ground)
+        .modifier(UpstreamNotice())
+        .alert("Use the mobile interface?", isPresented: $offerMobile) {
+            Button("Enable") { chooseMobile(true) }
+            Button("Keep standard UI") { chooseMobile(false) }
+        } message: {
+            Text("WolkaraRoue adds spell wheels, health bars, chat and quests. You can change this later in Touch Controls.")
+        }
+    }
+
+    private func chooseMobile(_ enable: Bool) {
+        // With wheels the compact layout leaves room for tapping spells.
+        // Without them start with face buttons, unless already customized.
+        let defaults = UserDefaults.standard
+        defaults.set(enable, forKey: "APBMobile")
+        if !enable && defaults.object(forKey: "WolkaraForeverTouchLayoutV1") == nil {
+            defaults.set(["sticksOnly": false, "swapShoulders": true], forKey: "WolkaraForeverTouchLayoutV1")
+        }
+        model.pick("forever")
     }
 
     private func gameList(_ layout: StartLayout) -> some View {
         ScrollView {
             VStack(spacing: 12) {
                 ForEach(model.flavors, id: \.self) { flavor in
-                    Button(model.title(flavor)) { model.pick(flavor) }
+                    Button(model.title(flavor)) {
+                        #if os(iOS)
+                        if flavor == "forever", UserDefaults.standard.object(forKey: "APBMobile") == nil {
+                            offerMobile = true
+                            return
+                        }
+                        #endif
+                        model.pick(flavor)
+                    }
                         .buttonStyle(GameButtonStyle(height: 66))
                 }
             }

@@ -44,12 +44,8 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSHumanReadableCopyright: Copyright © 2026 Straw Dynamics. MIT License.
         LSApplicationCategoryType: public.app-category.developer-tools
-        # Sparkle: checks run on its schedule with no first-launch permission prompt, but an update is
-        # never installed without the user's say-so. Settings' toggle writes SUEnableAutomaticChecks to
-        # the defaults, which win over this.
-        SUFeedURL: $(SP_SPARKLE_FEED_URL)
-        SUPublicEDKey: $(SP_SPARKLE_PUBLIC_KEY)
-        SUEnableAutomaticChecks: true
+        # APB reports upstream changes only. Never use the official appcast.
+        SUEnableAutomaticChecks: false
         SUAutomaticallyUpdate: false
     settings:
       base:
@@ -70,7 +66,7 @@ targets:
         ENABLE_HARDENED_RUNTIME: YES
         # Sparkle's feed, as a setting rather than a literal in Info.plist so a test build can point at a
         # local feed from the xcodebuild command line (scripts/release/update-test.sh).
-        SP_SPARKLE_FEED_URL: https://slashplayed.strawdynamics.com/appcast.xml
+        SP_SPARKLE_FEED_URL: ""
         # The EdDSA public key updates are verified against (Sparkle's generate_keys --account
         # com.strawdynamics.slashplayed.companion; the private half is in the owner's login keychain
         # and the release environment's SPARKLE_ED_PRIVATE_KEY). A release build (SP_RELEASE_BUILD=YES,

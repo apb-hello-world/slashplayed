@@ -5,8 +5,6 @@ import SwiftUI
 /// new app on each device, so it asks first. Locked while an action runs.
 struct SettingsView: View {
     let pipeline: Pipeline
-    /// Sparkle's own defaults key for its scheduled checks (Sparkle reads it; unset, Info.plist's YES).
-    @AppStorage("SUEnableAutomaticChecks") private var autoUpdate = true
     @AppStorage(Signing.bundlePrefixKey) private var bundlePrefix = ""
     @AppStorage(Flavor.installRootKey) private var installPath = ""
     @State private var prefixDraft = ""
@@ -177,12 +175,7 @@ struct SettingsView: View {
             caption((["Automatic uses whichever paired device is reachable, the last one used if several are."]
                      + DeviceChoices.reasons(pipeline)).joined(separator: " "))
         }
-        Section {
-            Toggle("Check for updates automatically", isOn: $autoUpdate)
-                .onChange(of: autoUpdate) { Updater.shared.setAutomaticChecks(autoUpdate) }
-        } footer: {
-            caption("An update is never installed without asking. Slashplayed Companion > Check for Updates… works either way.")
-        }
+        Section { UpstreamPanel() }
     }
 
     private func caption(_ text: String) -> some View {

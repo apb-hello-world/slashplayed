@@ -167,7 +167,29 @@ enum ClientAssembly {
     /// device, SPHover on the headset, SPKeyboard on the iPad and iPhone), as build.sh's app has them. All on
     /// both platforms: the launcher decides. bundle-resources.sh bundles them in Resources/addons/.
     static let addonFiles = ["SPMovie/SPMovie.toc", "SPMovie/SPMovie.lua", "SPHover/SPHover.toc", "SPHover/SPHover.lua",
-                             "SPKeyboard/SPKeyboard.toc", "SPKeyboard/SPKeyboard.lua"]
+                             "SPKeyboard/SPKeyboard.toc", "SPKeyboard/SPKeyboard.lua",
+                             "WolkaraRoue/Actions.lua",
+                             "WolkaraRoue/Bags.lua",
+                             "WolkaraRoue/Bindings.lua",
+                             "WolkaraRoue/Bindings.xml",
+                             "WolkaraRoue/Blizzard.lua",
+                             "WolkaraRoue/Chat.lua",
+                             "WolkaraRoue/Core.lua",
+                             "WolkaraRoue/Free.lua",
+                             "WolkaraRoue/Hud.lua",
+                             "WolkaraRoue/LICENSE",
+                             "WolkaraRoue/Menu.lua",
+                             "WolkaraRoue/Minimap.lua",
+                             "WolkaraRoue/Objectives.lua",
+                             "WolkaraRoue/Picker.lua",
+                             "WolkaraRoue/Save.lua",
+                             "WolkaraRoue/Scale.lua",
+                             "WolkaraRoue/Settings.lua",
+                             "WolkaraRoue/Shortcuts.lua",
+                             "WolkaraRoue/Turn.lua",
+                             "WolkaraRoue/Wheels.lua",
+                             "WolkaraRoue/Windows.lua",
+                             "WolkaraRoue/WolkaraRoue.toc"]
 
     /// Assembles an unsigned Slashplayed.app at `app` from the companion's resources: `platformResources`
     /// (<platform>/: the shims, the launcher, the JIT helper's executable, rewrite-map.txt, exports.json,

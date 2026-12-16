@@ -359,8 +359,10 @@ struct SettingsView: View {
                     display
                     #if !os(visionOS)
                     touch
+                    if settings.now.games.contains(where: { $0.flavor == "forever" }) { APBControls() }
                     #endif
                     ForEach(settings.now.games, id: \.flavor) { game($0) }
+                    Section { UpstreamPanel() }
                     about
                 }
                 .listStyle(.insetGrouped)

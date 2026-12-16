@@ -70,6 +70,7 @@ for a in SPMovie SPHover SPKeyboard; do
   mkdir -p "$APP"/addons/$a
   cp ../../addon/$a/$a.toc ../../addon/$a/$a.lua "$APP"/addons/$a/
 done
+cp -R ../../addon/WolkaraRoue "$APP/addons/"
 # The client looks up its icon, wow.icns, for its data setup dialog's IconURL, and throws on a nil path.
 # The dialog is never drawn (shims/appkit/spnotice.m), so the file only has to exist.
 : > "$APP"/wow.icns

@@ -1,3 +1,9 @@
+# Slashplayed APB
+
+This fork adds automatic touch controls, optional WolkaraRoue spell wheels and mobile UI for Forever on iPhone, and daily upstream checks on Mac and iPhone. [Build and use the APB version](docs/APB.md). Download links in the original guide below point to upstream builds without these additions.
+
+---
+
 # Slashplayed
 
 **World of Warcraft on your iPad, iPhone, and Apple Vision Pro.**
