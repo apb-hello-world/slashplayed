@@ -197,8 +197,8 @@ static void TestPreferences(void) {
 // band below the ring. Above or beside the stick, and far below it, the touch is the game's.
 static void TestJumpReach(UIView *host, AKPreviewGamepad *manager) {
     [manager toggleSettings];
-    UISwitch *sticksOnly=(id)Find(host,@"wolkaraforever.controls.sticksOnly");
-    sticksOnly.on=YES; [sticksOnly sendActionsForControlEvents:UIControlEventValueChanged];
+    UISegmentedControl *sticksOnly=(id)Find(host,@"wolkaraforever.controls.sticksOnly");
+    sticksOnly.selectedSegmentIndex=1; [sticksOnly sendActionsForControlEvents:UIControlEventValueChanged];
     [manager toggleSettings]; [host layoutIfNeeded];
     UIControl *jump=Button(host,GCInputButtonA);
     UIView *rightStick=Find(host,@"tolkara.gamepad.rightStick"), *ring=rightStick.superview;
@@ -237,6 +237,22 @@ static void TestJumpReach(UIView *host, AKPreviewGamepad *manager) {
     keyed.recordsKeys=NO;
     puts("TOUCH_GAMEPAD_JUMP_REACH_PASS: with sticks only the jump takes the ring, the gap by the stick and the band below, not beside, above or far below; it holds Space while pressed and always releases it.");
 }
+static void AssertLayoutSwitch(UIView *host, UIView *panel) {
+    [host layoutIfNeeded];
+    [panel layoutIfNeeded];
+    UISegmentedControl *control=(id)Find(panel,@"wolkaraforever.controls.sticksOnly");
+    CGRect rect=[control convertRect:control.bounds toView:host];
+    NSLog(@"APB picker %@ safe %@",NSStringFromCGRect(rect), NSStringFromCGRect(UIEdgeInsetsInsetRect(host.bounds,host.safeAreaInsets)));
+    assert(control && control.enabled && !control.hidden && control.numberOfSegments == 2);
+    assert(CGRectContainsRect(UIEdgeInsetsInsetRect(host.bounds,host.safeAreaInsets),rect));
+    assert(CGRectContainsRect(panel.bounds,[control convertRect:control.bounds toView:panel]));
+    for (int i=0; i<2; i++) {
+        CGPoint center=CGPointMake(CGRectGetMinX(rect)+rect.size.width*(0.25+0.5*i), CGRectGetMidY(rect));
+        UIView *target=[host hitTest:center withEvent:nil];
+        assert(target == control || [target isDescendantOfView:control]);
+    }
+}
+
 static void TestNativeInput(UIView *host, AKPreviewGamepad *manager) {
     GCExtendedGamepad *pad=manager.created.controller.extendedGamepad;
     assert(pad && manager.visible);
@@ -310,12 +326,17 @@ static void TestNativeInput(UIView *host, AKPreviewGamepad *manager) {
     // the top and leaves that strip free.
     CGFloat toolbarTop=CGRectGetMaxY(UIEdgeInsetsInsetRect(host.bounds,host.safeAreaInsets))-8-44;
     assert(CGRectGetMaxY([panel convertRect:panel.bounds toView:host])<=toolbarTop+0.5);
+    AssertLayoutSwitch(host,panel);
     CGRect normalBounds=host.bounds;
     host.bounds=CGRectMake(0,0,390,600); [host layoutIfNeeded];
     assert(CGRectContainsRect(host.bounds,[panel convertRect:panel.bounds toView:host]));
     UIView *done=Find(host,@"wolkaraforever.controls.done");
     assert(done && CGRectContainsRect(panel.bounds,[done convertRect:done.bounds toView:panel]));
+    AssertLayoutSwitch(host,panel);
+    host.bounds=CGRectMake(0,0,844,320); [host layoutIfNeeded];
+    AssertLayoutSwitch(host,panel);
     host.bounds=normalBounds; [host layoutIfNeeded];
+    AssertLayoutSwitch(host,panel);
     UISwitch *outer=(id)Find(host,@"wolkaraforever.controls.swapShoulders");
     assert(outer && !outer.on);
     assert(CGRectGetMidX(Button(host,GCInputLeftTrigger).frame)>CGRectGetMidX(Button(host,GCInputLeftShoulder).frame));
@@ -390,11 +411,11 @@ static void TestNativeInput(UIView *host, AKPreviewGamepad *manager) {
     [(UIButton *)Find(host,@"wolkaraforever.controls.reset") sendActionsForControlEvents:UIControlEventTouchUpInside];
     assert(((UISwitch *)Find(host,@"wolkaraforever.controls.haptics")).on);
     assert(!((UISwitch *)Find(host,@"wolkaraforever.controls.performanceOverlay")).on);
-    UISwitch *sticksOnly=(id)Find(host,@"wolkaraforever.controls.sticksOnly");
-    assert(!sticksOnly.on);
+    UISegmentedControl *sticksOnly=(id)Find(host,@"wolkaraforever.controls.sticksOnly");
+    assert(sticksOnly.selectedSegmentIndex == 0);
     NSArray *faces = @[GCInputButtonA, GCInputButtonB, GCInputButtonX, GCInputButtonY];
     for (NSString *element in faces) Button(host,element);
-    sticksOnly.on=YES; [sticksOnly sendActionsForControlEvents:UIControlEventValueChanged];
+    sticksOnly.selectedSegmentIndex=1; [sticksOnly sendActionsForControlEvents:UIControlEventValueChanged];
     UIView *xButton = Find(host, [@"tolkara.gamepad." stringByAppendingString:GCInputButtonX]);
     assert(xButton && xButton.hidden);
     [manager toggleSettings]; [host layoutIfNeeded];
@@ -402,8 +423,8 @@ static void TestNativeInput(UIView *host, AKPreviewGamepad *manager) {
     assert([[AKGamepadLayout alloc] initWithDefaults:NSUserDefaults.standardUserDefaults].sticksOnly);
     [manager toggleSettings];
     sticksOnly=(id)Find(host,@"wolkaraforever.controls.sticksOnly");
-    assert(sticksOnly.on && xButton.hidden);
-    sticksOnly.on=NO; [sticksOnly sendActionsForControlEvents:UIControlEventValueChanged];
+    assert(sticksOnly.selectedSegmentIndex == 1 && xButton.hidden);
+    sticksOnly.selectedSegmentIndex=0; [sticksOnly sendActionsForControlEvents:UIControlEventValueChanged];
     [manager toggleSettings]; [host layoutIfNeeded];
     for (NSString *element in faces) Button(host,element);
     assert(![[AKGamepadLayout alloc] initWithDefaults:NSUserDefaults.standardUserDefaults].sticksOnly);
@@ -545,6 +566,10 @@ static void TestLifecycle(UIView *host) {
     [self performSelector:@selector(start) withObject:nil afterDelay:.5];
 }
 - (void)start {
+    if (!self.window.isKeyWindow || UIApplication.sharedApplication.applicationState != UIApplicationStateActive) {
+        [self performSelector:@selector(start) withObject:nil afterDelay:0.1];
+        return;
+    }
     BOOL test=[NSProcessInfo.processInfo.arguments containsObject:@"--self-test"];
     // Exercise the same default layout as a new APB installation.
     if (test || [NSProcessInfo.processInfo.arguments containsObject:@"--self-test-input"]) {

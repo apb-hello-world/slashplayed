@@ -9,10 +9,11 @@
 
 - (void)apbKeyboard:(BOOL)visible {
     _apbPad.keyboardVisible = visible;
-    _apbButton.hidden = visible;
+    _apbButton.hidden = visible || _apbPad.configuring;
 }
 
 - (void)apbMenu {
+    _apbButton.hidden = _apbPad.configuring || _apbPad.keyboardVisible;
     __weak SPInputView *host = self;
     UIAction *toggle = [UIAction actionWithTitle:_apbPad.enabled ? @"Disable Touch Controls" : @"Enable Touch Controls"
         image:nil identifier:nil handler:^(UIAction *action) {

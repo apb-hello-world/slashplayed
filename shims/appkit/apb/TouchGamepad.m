@@ -145,7 +145,8 @@ CGPoint AKTouchGamepadStickPosition(CGPoint point, CGSize size) {
     UIView *_settings;
     UIButton *_editDone;
     UILabel *_hint;
-    UISwitch *_editSwitch, *_hapticsSwitch, *_overlaySwitch, *_swapShouldersSwitch, *_sticksOnlySwitch;
+    UISwitch *_editSwitch, *_hapticsSwitch, *_overlaySwitch, *_swapShouldersSwitch;
+    UISegmentedControl *_layoutPicker;
     UIStackView *_settingsColumns;
     NSArray<UISlider *> *_sliders;
     NSArray<UILabel *> *_values;
@@ -404,13 +405,13 @@ static const CGFloat AKJumpReachOuter = 146, AKJumpReachInner = 50, AKJumpReachA
         [sliders addObject:slider]; [sizes addArrangedSubview:slider];
     }
     _sliders = sliders; _values = values; [self updateValues];
-    _sticksOnlySwitch = [UISwitch new]; _sticksOnlySwitch.on = _preferences.sticksOnly;
-    _sticksOnlySwitch.accessibilityLabel = AKHostLocalized(@"touch.settings.sticksOnly");
-    _sticksOnlySwitch.accessibilityIdentifier = @"wolkaraforever.controls.sticksOnly";
-    [_sticksOnlySwitch addTarget:self action:@selector(sticksOnlyChanged:) forControlEvents:UIControlEventValueChanged];
-    UIStackView *sticksRow = [[UIStackView alloc] initWithArrangedSubviews:@[[self label:AKHostLocalized(@"touch.settings.sticksOnly")],_sticksOnlySwitch]];
-    sticksRow.axis = UILayoutConstraintAxisHorizontal; sticksRow.alignment = UIStackViewAlignmentCenter;
-    [options addArrangedSubview:sticksRow];
+    // Keep both choices above the scroll area, even on short landscape screens.
+    _layoutPicker = [[UISegmentedControl alloc] initWithItems:@[@"Full gamepad", @"Sticks + jump"]];
+    _layoutPicker.selectedSegmentIndex = _preferences.sticksOnly ? 1 : 0;
+    _layoutPicker.accessibilityIdentifier = @"wolkaraforever.controls.sticksOnly";
+    _layoutPicker.translatesAutoresizingMaskIntoConstraints = NO;
+    [_layoutPicker addTarget:self action:@selector(layoutChanged:) forControlEvents:UIControlEventValueChanged];
+    [_settings addSubview:_layoutPicker];
     _swapShouldersSwitch = [UISwitch new]; _swapShouldersSwitch.on = !_preferences.swapShoulders;
     _swapShouldersSwitch.accessibilityLabel = AKHostLocalized(@"touch.settings.outerTriggers");
     _swapShouldersSwitch.accessibilityIdentifier = @"wolkaraforever.controls.swapShoulders";
@@ -453,7 +454,11 @@ static const CGFloat AKJumpReachOuter = 146, AKJumpReachInner = 50, AKJumpReachA
     [NSLayoutConstraint activateConstraints:@[
         [footer.bottomAnchor constraintEqualToAnchor:_settings.bottomAnchor constant:-8], [footer.heightAnchor constraintEqualToConstant:44],
         [footer.leadingAnchor constraintEqualToAnchor:_settings.leadingAnchor constant:18], [footer.trailingAnchor constraintEqualToAnchor:_settings.trailingAnchor constant:-18],
-        [scroll.topAnchor constraintEqualToAnchor:_settings.topAnchor constant:16], [scroll.bottomAnchor constraintEqualToAnchor:footer.topAnchor constant:-8],
+        [_layoutPicker.topAnchor constraintEqualToAnchor:_settings.topAnchor constant:10],
+        [_layoutPicker.leadingAnchor constraintEqualToAnchor:scroll.leadingAnchor],
+        [_layoutPicker.trailingAnchor constraintEqualToAnchor:scroll.trailingAnchor],
+        [_layoutPicker.heightAnchor constraintEqualToConstant:44],
+        [scroll.topAnchor constraintEqualToAnchor:_layoutPicker.bottomAnchor constant:8], [scroll.bottomAnchor constraintEqualToAnchor:footer.topAnchor constant:-8],
         [scroll.leadingAnchor constraintEqualToAnchor:_settings.leadingAnchor constant:18], [scroll.trailingAnchor constraintEqualToAnchor:_settings.trailingAnchor constant:-18],
         [stack.topAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.topAnchor], [stack.bottomAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.bottomAnchor],
         [stack.leadingAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.leadingAnchor], [stack.trailingAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.trailingAnchor],
@@ -477,8 +482,8 @@ static const CGFloat AKJumpReachOuter = 146, AKJumpReachInner = 50, AKJumpReachA
     [self reset]; _preferences.swapShoulders = !sender.on; [_preferences save];
     [self updateAppearance];
 }
-- (void)sticksOnlyChanged:(UISwitch *)sender {
-    [self reset]; _preferences.sticksOnly = sender.on; [_preferences save];
+- (void)layoutChanged:(UISegmentedControl *)sender {
+    [self reset]; _preferences.sticksOnly = sender.selectedSegmentIndex == 1; [_preferences save];
     [self updateAppearance];
 }
 - (void)hapticsChanged:(UISwitch *)sender {
@@ -492,7 +497,7 @@ static const CGFloat AKJumpReachOuter = 146, AKJumpReachInner = 50, AKJumpReachA
 - (void)beginEditing:(UISwitch *)sender {
     if (!sender.on) return;
     [self reset]; _editing = YES; [_settings removeFromSuperview]; _settings = nil;
-    _sliders = nil; _values = nil; _editSwitch = nil; _hapticsSwitch = nil; _overlaySwitch = nil; _swapShouldersSwitch = nil; _sticksOnlySwitch = nil; _settingsColumns = nil;
+    _sliders = nil; _values = nil; _editSwitch = nil; _hapticsSwitch = nil; _overlaySwitch = nil; _swapShouldersSwitch = nil; _layoutPicker = nil; _settingsColumns = nil;
     [self updateAppearance]; if (self.configurationChanged) self.configurationChanged();
 }
 - (void)resetLayout {
@@ -500,12 +505,12 @@ static const CGFloat AKJumpReachOuter = 146, AKJumpReachInner = 50, AKJumpReachA
     _sliders[0].value = 1-_preferences.opacity; _sliders[1].value = _preferences.rearScale; _sliders[2].value = _preferences.frontScale;
     _hapticsSwitch.on = _preferences.hapticsEnabled; _swapShouldersSwitch.on = !_preferences.swapShoulders;
     _overlaySwitch.on = _preferences.performanceOverlayEnabled;
-    _sticksOnlySwitch.on = _preferences.sticksOnly;
+    _layoutPicker.selectedSegmentIndex = _preferences.sticksOnly ? 1 : 0;
     [self updateValues]; [self updateAppearance];
 }
 - (void)finishConfiguration {
     [self reset]; [_preferences save]; _editing = NO; [_dragOrigins removeAllObjects];
-    [_settings removeFromSuperview]; _settings = nil; _sliders = nil; _values = nil; _editSwitch = nil; _hapticsSwitch = nil; _overlaySwitch = nil; _swapShouldersSwitch = nil; _sticksOnlySwitch = nil; _settingsColumns = nil;
+    [_settings removeFromSuperview]; _settings = nil; _sliders = nil; _values = nil; _editSwitch = nil; _hapticsSwitch = nil; _overlaySwitch = nil; _swapShouldersSwitch = nil; _layoutPicker = nil; _settingsColumns = nil;
     [self updateAppearance]; if (self.configurationChanged) self.configurationChanged();
 }
 - (void)reset {
