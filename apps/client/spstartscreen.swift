@@ -252,13 +252,7 @@ private struct StartView: View {
     }
 
     private func chooseMobile(_ enable: Bool) {
-        // With wheels the compact layout leaves room for tapping spells.
-        // Without them start with face buttons, unless already customized.
-        let defaults = UserDefaults.standard
-        defaults.set(enable, forKey: "APBMobile")
-        if !enable && defaults.object(forKey: "WolkaraForeverTouchLayoutV1") == nil {
-            defaults.set(["sticksOnly": false, "swapShoulders": true], forKey: "WolkaraForeverTouchLayoutV1")
-        }
+        UserDefaults.standard.set(enable, forKey: "APBMobile")
         model.pick("forever")
     }
 

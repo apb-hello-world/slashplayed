@@ -158,12 +158,17 @@ static void TestPreferences(void) {
     // Existing installations keep layout, opacity, size and haptic settings.
     [defaults setObject:@{@"opacity":@0.6,@"rearScale":@1.2,@"frontScale":@0.9,
         @"hapticsEnabled":@NO,@"positions":@{@"menu":@[@0.5,@0.5]}} forKey:@"WowkaraTouchLayoutV1"];
+    [defaults removeObjectForKey:@"APBCompactPad"];
     AKGamepadLayout *migrated=[[AKGamepadLayout alloc] initWithDefaults:defaults];
     assert(fabs(migrated.opacity-.6)<.001 && fabs(migrated.rearScale-1.2)<.001 &&
            fabs(migrated.frontScale-.9)<.001 && !migrated.hapticsEnabled && !migrated.swapShoulders);
     assert([defaults dictionaryForKey:@"WolkaraForeverTouchLayoutV1"]);
     CGRect migratedFrame=[migrated frameForItem:@"menu" defaultFrame:CGRectMake(0,0,100,100) inBounds:CGRectMake(0,0,500,300)];
     assert(CGRectEqualToRect(migratedFrame,CGRectMake(200,100,100,100)));
+    assert(!migrated.sticksOnly);
+    [defaults setObject:@{@"sticksOnly":@YES,@"opacity":@0.6} forKey:@"WolkaraForeverTouchLayoutV1"];
+    AKGamepadLayout *previous = [[AKGamepadLayout alloc] initWithDefaults:defaults];
+    assert(!previous.sticksOnly && fabs(previous.opacity-.6)<.001);
     migrated.opacity=.3;[migrated save];
     assert(fabs([[AKGamepadLayout alloc] initWithDefaults:defaults].opacity-.3)<.001);
     // Explicit current values (even malformed ones) must not resurrect old values.
@@ -386,9 +391,23 @@ static void TestNativeInput(UIView *host, AKPreviewGamepad *manager) {
     assert(((UISwitch *)Find(host,@"wolkaraforever.controls.haptics")).on);
     assert(!((UISwitch *)Find(host,@"wolkaraforever.controls.performanceOverlay")).on);
     UISwitch *sticksOnly=(id)Find(host,@"wolkaraforever.controls.sticksOnly");
-    assert(sticksOnly.on);
+    assert(!sticksOnly.on);
+    NSArray *faces = @[GCInputButtonA, GCInputButtonB, GCInputButtonX, GCInputButtonY];
+    for (NSString *element in faces) Button(host,element);
+    sticksOnly.on=YES; [sticksOnly sendActionsForControlEvents:UIControlEventValueChanged];
+    UIView *xButton = Find(host, [@"tolkara.gamepad." stringByAppendingString:GCInputButtonX]);
+    assert(xButton && xButton.hidden);
+    [manager toggleSettings]; [host layoutIfNeeded];
+    assert(xButton.hidden);
+    assert([[AKGamepadLayout alloc] initWithDefaults:NSUserDefaults.standardUserDefaults].sticksOnly);
+    [manager toggleSettings];
+    sticksOnly=(id)Find(host,@"wolkaraforever.controls.sticksOnly");
+    assert(sticksOnly.on && xButton.hidden);
     sticksOnly.on=NO; [sticksOnly sendActionsForControlEvents:UIControlEventValueChanged];
     [manager toggleSettings]; [host layoutIfNeeded];
+    for (NSString *element in faces) Button(host,element);
+    assert(![[AKGamepadLayout alloc] initWithDefaults:NSUserDefaults.standardUserDefaults].sticksOnly);
+    puts("APB_FACE_BUTTONS_PASS: full after reset, matching previews, full after Done, saved mode.");
     // The full layout's menu button waits above the app's toolbar, not under it.
     UIControl *menu=Button(host,GCInputButtonMenu);
     assert(!menu.hidden && CGRectGetMaxY([menu convertRect:menu.bounds toView:host])<=
@@ -527,13 +546,11 @@ static void TestLifecycle(UIView *host) {
 }
 - (void)start {
     BOOL test=[NSProcessInfo.processInfo.arguments containsObject:@"--self-test"];
-    if (test || [NSProcessInfo.processInfo.arguments containsObject:@"--self-test-input"])
+    // Exercise the same default layout as a new APB installation.
+    if (test || [NSProcessInfo.processInfo.arguments containsObject:@"--self-test-input"]) {
         [NSUserDefaults.standardUserDefaults removeObjectForKey:@"WolkaraForeverTouchLayoutV1"];
-    // Sticks only is the default layout; the input checks below are about every button, so
-    // they start from the full gamepad, with the shoulders where an empty layout puts them.
-    if ([NSProcessInfo.processInfo.arguments containsObject:@"--self-test-input"])
-        [NSUserDefaults.standardUserDefaults setObject:@{@"sticksOnly":@NO,@"swapShoulders":@YES}
-            forKey:@"WolkaraForeverTouchLayoutV1"];
+        [NSUserDefaults.standardUserDefaults removeObjectForKey:@"APBCompactPad"];
+    }
     if (test) { TestLifecycle(self.window.rootViewController.view); fflush(stdout); exit(0); }
     // A plain launch is for looking at the fixture. Without --stay it closes itself
     // after a minute anyway, so a headless run cannot sit on it for ever. (The

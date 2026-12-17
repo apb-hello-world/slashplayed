@@ -3,6 +3,7 @@ import CryptoKit
 import SwiftUI
 
 struct APBControls: View {
+    @AppStorage("APBCompactPad") private var compact = false
     @AppStorage("APBPadOff") private var off = false
     @AppStorage("APBMobile") private var mobile = false
     @AppStorage("APBMobileError") private var problem = ""
@@ -10,8 +11,15 @@ struct APBControls: View {
     var body: some View {
         Section("Touch Controls · Forever") {
             Toggle("Automatic virtual gamepad", isOn: Binding(get: { !off }, set: { off = !$0 }))
-            Text("Connect a controller to hide the touch controls. Use the gamepad button in game to customize the layout.")
-                .font(.footnote)
+            if !off {
+                Picker("Button layout", selection: $compact) {
+                    Text("Full gamepad").tag(false)
+                    Text("Sticks and jump only").tag(true)
+                }
+                Text(compact ? "Hides the face buttons, D-pad and shoulders. Jump sends Space." :
+                    "A, B, X, Y and both sticks use WoW’s gamepad bindings. Connect a controller to hide touch controls.")
+                    .font(.footnote)
+            }
             Toggle("WolkaraRoue mobile UI", isOn: $mobile)
             Text("Spell wheels, chat, quests and health bars. Changes apply at next launch. Use /mobile outside combat to customize.")
                 .font(.footnote)

@@ -34,7 +34,9 @@ static CGFloat Number(id value, CGFloat fallback) {
         // triggers inside; an explicit stored choice always takes precedence.
         self.swapShoulders = Number(values[@"swapShoulders"],values.count ? 0 : 1) != 0;
         self.performanceOverlayEnabled = Number(values[@"performanceOverlayEnabled"],0) != 0;
-        self.sticksOnly = Number(values[@"sticksOnly"],1) != 0;
+        // APB.1 implicitly selected compact mode with WolkaraRoue. Start
+        // existing installs on the full pad without losing their layout.
+        self.sticksOnly = [defaults boolForKey:@"APBCompactPad"];
         _positions = [NSMutableDictionary new];
         id positions = values[@"positions"];
         if ([positions isKindOfClass:NSDictionary.class]) for (NSString *key in positions) {
@@ -66,16 +68,17 @@ static CGFloat Number(id value, CGFloat fallback) {
     _positions[item] = @[@(Clamp(x,0,1,0)),@(Clamp(y,0,1,0))];
 }
 - (void)save {
+    [_defaults setBool:_sticksOnly forKey:@"APBCompactPad"];
     [_defaults setObject:@{@"opacity":@(_opacity),@"rearScale":@(_rearScale),
         @"frontScale":@(_frontScale),@"hapticsEnabled":@(_hapticsEnabled),@"swapShoulders":@(_swapShoulders),
-        @"performanceOverlayEnabled":@(_performanceOverlayEnabled),@"sticksOnly":@(_sticksOnly),@"positions":_positions} forKey:LayoutKey];
+        @"performanceOverlayEnabled":@(_performanceOverlayEnabled),@"positions":_positions} forKey:LayoutKey];
     [NSNotificationCenter.defaultCenter postNotificationName:AKGamepadLayoutDidChangeNotification object:_defaults];
 }
 - (void)reset {
     self.opacity = 0.8; self.rearScale = 1; self.frontScale = 1;
     self.hapticsEnabled = YES; self.swapShoulders = YES;
     self.performanceOverlayEnabled = NO;
-    self.sticksOnly = YES;
+    self.sticksOnly = NO;
     [_positions removeAllObjects]; [self save];
 }
 @end

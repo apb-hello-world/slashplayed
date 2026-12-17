@@ -223,9 +223,8 @@ CGPoint AKTouchGamepadStickPosition(CGPoint point, CGSize size) {
         item.layer.borderWidth = _editing ? 1 : ([item isKindOfClass:AKGamepadButton.class] ? 1 : 0);
         item.layer.borderColor = (_editing ? UIColor.systemYellowColor : [UIColor colorWithWhite:1 alpha:0.3]).CGColor;
     }
-    // Sticks only keeps A, under the camera stick, as the jump: the game's gamepad mode
-    // binds A to Jump, and a phone game always has its jump there.
-    BOOL sticksOnly = _preferences.sticksOnly && !self.configuring;
+    // Preview exactly the controls that will be visible after Done.
+    BOOL sticksOnly = _preferences.sticksOnly;
     NSArray<UIView *> *placed = _items.allValues;
     for (AKGamepadButton *button in _buttons.allValues) {
         BOOL jump = [button.element isEqualToString:GCInputButtonA];
