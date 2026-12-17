@@ -66,6 +66,7 @@ static void TestHaptics(void) {
 @property(copy) void (^reply)(NSError *);
 @property NSUInteger disconnects;
 @property NSMutableSet *held;
+@property CGPoint camera;
 - (void)finish:(NSError *)error;
 @end
 @implementation AKFixtureConnection
@@ -74,7 +75,10 @@ static void TestHaptics(void) {
     if (!_held) _held = [NSMutableSet new];
     if (value) [_held addObject:key]; else [_held removeObject:key];
 }
-- (void)disconnect { assert(!_held.count); self.disconnects++; self.controller=nil; }
+- (void)setPosition:(CGPoint)value forDirectionPadElement:(NSString *)key {
+    if ([key isEqualToString:GCInputRightThumbstick]) _camera = value;
+}
+- (void)disconnect { assert(!_held.count && CGPointEqualToPoint(_camera,CGPointZero)); self.disconnects++; self.controller=nil; }
 - (void)finish:(NSError *)error {
     if (!error) {
         AKFixtureController *controller=[AKFixtureController new]; controller.extendedGamepad=@YES;
@@ -310,10 +314,60 @@ static void TestSticky(UIView *host, AKPreviewGamepad *manager) {
     Drain(); assert(!pad.leftTrigger.pressed && !pad.rightTrigger.pressed);
     printf("APB_STICKY_PASS: 30 panel round trips in %.3fs\n",NSProcessInfo.processInfo.systemUptime-start);
 }
+static void TestAim(UIView *host, AKPreviewGamepad *manager) {
+    GCExtendedGamepad *pad=manager.created.controller.extendedGamepad;
+    UIControl *rb=Button(host,GCInputRightShoulder);
+    AKFixtureTouch *finger=[AKFixtureTouch new];
+    NSSet *touches=[NSSet setWithObject:finger];
+    CGPoint origin=CGPointMake(rb.center.x-3,rb.center.y+2);
+    finger.point=origin;
+    [rb touchesBegan:touches withEvent:nil]; Drain();
+    assert(pad.rightShoulder.pressed && !Find(host,@"apb.aim"));
+    finger.point=CGPointMake(origin.x+3,origin.y+3);
+    [rb touchesMoved:touches withEvent:nil]; Drain();
+    assert(pad.rightThumbstick.xAxis.value==0 && !Find(host,@"apb.aim"));
+    [rb touchesEnded:touches withEvent:nil]; Drain(); assert(!pad.rightShoulder.pressed);
+    finger.point=origin;
+    [rb touchesBegan:touches withEvent:nil];
+    finger.point=CGPointMake(origin.x+15,origin.y);
+    [rb touchesMoved:touches withEvent:nil]; Drain();
+    UIView *indicator=Find(host,@"apb.aim");
+    assert(indicator && !indicator.hidden && !indicator.userInteractionEnabled);
+    assert(CGPointEqualToPoint(indicator.center,origin));
+    assert(pad.rightShoulder.pressed && fabs(pad.rightThumbstick.xAxis.value-.5)<.02);
+    finger.point=CGPointMake(origin.x-70,origin.y+70);
+    assert(!CGRectContainsPoint(rb.frame,finger.point));
+    [rb touchesMoved:touches withEvent:nil]; Drain();
+    assert(pad.rightShoulder.pressed && pad.rightThumbstick.xAxis.value<-.69 && pad.rightThumbstick.yAxis.value<-.69);
+    finger.point=origin;
+    [rb touchesMoved:touches withEvent:nil]; Drain();
+    assert(pad.rightShoulder.pressed && pad.rightThumbstick.xAxis.value==0 && pad.rightThumbstick.yAxis.value==0);
+    finger.point=CGPointMake(origin.x,1);
+    [rb touchesMoved:touches withEvent:nil]; Drain(); assert(pad.rightThumbstick.yAxis.value>.99);
+    [rb touchesEnded:touches withEvent:nil]; Drain();
+    assert(indicator.hidden && !pad.rightShoulder.pressed && pad.rightThumbstick.yAxis.value==0);
+    finger.point=CGPointMake(origin.x,12);
+    [rb touchesBegan:touches withEvent:nil];
+    finger.point=CGPointMake(origin.x,1);
+    [rb touchesMoved:touches withEvent:nil]; Drain(); assert(pad.rightThumbstick.yAxis.value>.99);
+    [rb touchesCancelled:touches withEvent:nil]; Drain();
+    assert(indicator.hidden && !pad.rightShoulder.pressed && pad.rightThumbstick.yAxis.value==0);
+    finger.point=origin;
+    [rb touchesBegan:touches withEvent:nil];
+    finger.point=CGPointMake(origin.x-60,origin.y);
+    [rb touchesMoved:touches withEvent:nil]; Drain(); assert(pad.rightThumbstick.xAxis.value<-.99);
+    [manager toggleSettings]; Drain();
+    assert(indicator.hidden && !pad.rightShoulder.pressed && pad.rightThumbstick.xAxis.value==0);
+    [manager toggleSettings];
+    [rb touchesMoved:touches withEvent:nil]; [rb touchesEnded:touches withEvent:nil]; Drain();
+    assert(indicator.hidden && !pad.rightShoulder.pressed && pad.rightThumbstick.xAxis.value==0);
+    puts("APB_AIM_PASS: tap, dead zone, analog drag, diagonal outside button, screen edge, release, cancellation and settings reset.");
+}
 static void TestNativeInput(UIView *host, AKPreviewGamepad *manager) {
     GCExtendedGamepad *pad=manager.created.controller.extendedGamepad;
     assert(pad && manager.visible);
     [host layoutIfNeeded];
+    TestAim(host,manager);
     TestSticky(host,manager);
     assert(manager.feedback.limits == 2); // Two lock cues.
     manager.feedback.limits = 0;
@@ -610,6 +664,37 @@ static void TestLifecycle(UIView *host) {
     pad.devices=@[(id)physical]; physical.isSnapshot=NO; [pad refresh];
     assert(!pad.visible && !pad.lastConnection.held.count);
     [pad invalidate];
+    options = @{@"APBStickyRB":@YES, @"APBModeLB":@"joystick", @"APBModeLT":@"joystick",
+                @"APBStickyRT":@YES, @"APBModeRT":@"normal", @"APBAimSensitivity":@2};
+    for (NSString *key in options) [defaults setObject:options[key] forKey:key];
+    pad=[[AKFixtureGamepad alloc] initWithHostView:host];
+    for (NSString *key in options) [defaults removeObjectForKey:key];
+    [pad refresh]; [pad.lastConnection finish:nil]; [host layoutIfNeeded];
+    TapPad(Button(host,GCInputRightTrigger)); assert(!pad.lastConnection.held.count);
+    TapPad(Button(host,GCInputRightShoulder));
+    assert([pad.lastConnection.held containsObject:GCInputRightShoulder]);
+    lb=Button(host,GCInputLeftShoulder);
+    UIControl *lt=Button(host,GCInputLeftTrigger);
+    AKFixtureTouch *finger=[AKFixtureTouch new], *other=[AKFixtureTouch new];
+    NSSet *first=[NSSet setWithObject:finger], *second=[NSSet setWithObject:other];
+    finger.point=lb.center;
+    [lb touchesBegan:first withEvent:nil];
+    finger.point=CGPointMake(lb.center.x+15,lb.center.y);
+    [lb touchesMoved:first withEvent:nil];
+    assert(pad.lastConnection.camera.x == 1); // Full deflection at 200% sensitivity.
+    other.point=lt.center;
+    [lt touchesBegan:second withEvent:nil];
+    other.point=CGPointMake(lt.center.x-40,lt.center.y);
+    [lt touchesMoved:second withEvent:nil];
+    assert(pad.lastConnection.camera.x == 1); // First drag keeps control.
+    [lb touchesEnded:first withEvent:nil];
+    assert(pad.lastConnection.camera.x == 0);
+    [lt touchesMoved:second withEvent:nil];
+    assert(pad.lastConnection.camera.x == -1);
+    pad.devices=@[(id)physical]; [pad refresh];
+    assert(!pad.visible && Find(host,@"apb.aim").hidden && pad.lastConnection.disconnects);
+    [pad invalidate];
+    puts("APB_AIM_OPTIONS_PASS: legacy setting, explicit override, sensitivity, two targeting buttons and hardware handoff.");
     puts("TOUCH_GAMEPAD_LIFECYCLE_PASS: physical connection closes settings and editing; physical priority, own/snapshot filtering, keyboard/focus cancellation, late replies, failure, retry and teardown.");
 }
 

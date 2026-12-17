@@ -31,10 +31,23 @@ static BOOL AKStickyOption(NSString *suffix, BOOL fallback) {
     return value ? value.boolValue : fallback;
 }
 
+// Honor explicit APB.3 toggles until a new mode has been chosen.
+static NSString *AKShoulderMode(NSString *key) {
+    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+    NSString *mode = [defaults stringForKey:[@"APBMode" stringByAppendingString:key]];
+    if (mode) return mode;
+    NSNumber *legacy = [defaults objectForKey:[@"APBSticky" stringByAppendingString:key]];
+    if (legacy) return legacy.boolValue ? @"sticky" : @"normal";
+    if ([key isEqualToString:@"RB"]) return @"joystick";
+    return [key hasSuffix:@"T"] ? @"sticky" : @"normal";
+}
+
 @interface AKGamepadButton : UIButton
 @property(nonatomic, copy) NSString *element;
 @property(nonatomic, readonly) BOOL pressed;
 @property(nonatomic) NSInteger sector;
+@property(nonatomic, copy) void (^aimMoved)(AKGamepadButton *, CGPoint, CGPoint);
+@property(nonatomic) CGPoint aimOrigin;
 @property(nonatomic) AKLatch latch;
 @property(nonatomic) BOOL tap, used, reentered;
 @property(nonatomic) NSTimeInterval downAt, armedAt;
@@ -103,6 +116,26 @@ static BOOL AKStickyOption(NSString *suffix, BOOL fallback) {
     CGPoint point = [self convertPoint:self.titleLabel.center toView:self.window];
     return [self.window convertPoint:point toCoordinateSpace:self.window.screen.coordinateSpace];
 }
+// A targeting touch owns the shoulder until lift, even outside its bounds.
+// Bypass UIButton's drag-exit release only for this mode. The layout
+// editor's pan recognizer still receives the original touch sequence.
+- (void)touchesBegan:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
+    if (!_aimMoved) { [super touchesBegan:touches withEvent:event]; return; }
+    _aimOrigin = [touches.anyObject locationInView:self.superview];
+    [self pressInput];
+}
+- (void)touchesMoved:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
+    if (!_aimMoved) { [super touchesMoved:touches withEvent:event]; return; }
+    if (_pressed) _aimMoved(self, _aimOrigin, [touches.anyObject locationInView:self.superview]);
+}
+- (void)touchesEnded:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
+    if (!_aimMoved) { [super touchesEnded:touches withEvent:event]; return; }
+    [self releaseInput];
+}
+- (void)touchesCancelled:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
+    if (!_aimMoved) { [super touchesCancelled:touches withEvent:event]; return; }
+    [self releaseInput];
+}
 - (void)pressInput { _reentered = NO; [self setPressed:YES]; }
 - (void)reenterInput { _reentered = YES; [self setPressed:YES]; }
 - (void)tapEnded {
@@ -115,6 +148,7 @@ static BOOL AKStickyOption(NSString *suffix, BOOL fallback) {
 @interface AKGamepadStick : UIControl
 @property(nonatomic, copy) NSString *element;
 @property(nonatomic, readonly) CGPoint position;
+- (void)updatePosition:(CGPoint)position;
 - (void)reset;
 @end
 @implementation AKGamepadStick { UIView *_knob; }
@@ -597,6 +631,9 @@ static const CGFloat AKJumpReachOuter = 146, AKJumpReachInner = 50, AKJumpReachA
     BOOL _active, _connecting, _cancelConnect, _failed, _invalidated;
     UIView *_apbPopup;
     BOOL _spaceDown;
+    AKGamepadButton *_aimOwner;
+    AKGamepadStick *_aimIndicator;
+    CGFloat _aimRadius;
     NSArray<AKGamepadButton *> *_modifiers;
     BOOL _lockEnabled, _autoRelease, _modifierFeedback;
 }
@@ -612,8 +649,19 @@ static const CGFloat AKJumpReachOuter = 146, AKJumpReachInner = 50, AKJumpReachA
         NSMutableArray *modifiers = [NSMutableArray new];
         NSDictionary *keys = @{@"LT":GCInputLeftTrigger, @"RT":GCInputRightTrigger,
                                @"LB":GCInputLeftShoulder, @"RB":GCInputRightShoulder};
-        for (NSString *key in keys)
-            if (AKStickyOption(key, [key hasSuffix:@"T"])) [modifiers addObject:_overlay.buttons[keys[key]]];
+        double sensitivity = [NSUserDefaults.standardUserDefaults doubleForKey:@"APBAimSensitivity"];
+        if (!isfinite(sensitivity) || sensitivity <= 0) sensitivity = 1;
+        _aimRadius = 26 / MAX(.5, MIN(2, sensitivity));
+        for (NSString *key in keys) {
+            AKGamepadButton *button = _overlay.buttons[keys[key]];
+            NSString *mode = AKShoulderMode(key);
+            if ([mode isEqualToString:@"sticky"]) [modifiers addObject:button];
+            if ([mode isEqualToString:@"joystick"]) {
+                button.aimMoved = ^(AKGamepadButton *source, CGPoint origin, CGPoint point) {
+                    [weakSelf aimFrom:source origin:origin point:point];
+                };
+            }
+        }
         _modifiers = modifiers.copy;
         _lockEnabled = AKStickyOption(@"Lock", YES);
         _autoRelease = AKStickyOption(@"Release", YES);
@@ -744,6 +792,46 @@ static const CGFloat AKJumpReachOuter = 146, AKJumpReachInner = 50, AKJumpReachA
         }
     }
 }
+- (void)aimFrom:(AKGamepadButton *)source origin:(CGPoint)origin point:(CGPoint)point {
+    if (!_visible || _overlay.configuring || (_aimOwner && _aimOwner != source)) return;
+    CGFloat dx = point.x-origin.x, dy = point.y-origin.y;
+    CGFloat distance = hypot(dx, dy), deadZone = 5;
+    if (!isfinite(distance) || (!_aimOwner && distance <= deadZone)) return;
+    if (!_aimOwner) {
+        _aimOwner = source;
+        if (!_aimIndicator) {
+            _aimIndicator = [[AKGamepadStick alloc] initWithFrame:CGRectMake(0,0,78,78)];
+            _aimIndicator.accessibilityIdentifier = @"apb.aim";
+            _aimIndicator.isAccessibilityElement = NO;
+            _aimIndicator.userInteractionEnabled = NO;
+            _aimIndicator.backgroundColor = [UIColor colorWithRed:.03 green:.22 blue:.43 alpha:.64];
+            [_overlay addSubview:_aimIndicator];
+        }
+        _aimIndicator.center = origin;
+        _aimIndicator.hidden = NO;
+    }
+    CGPoint value = CGPointZero;
+    if (distance > deadZone) {
+        // Limit the radius along this ray to the available screen space.
+        CGRect bounds = _overlay.bounds;
+        CGFloat ux = dx/distance, uy = dy/distance, radius = _aimRadius;
+        if (ux != 0) radius = MIN(radius, ((ux > 0 ? CGRectGetMaxX(bounds) : CGRectGetMinX(bounds))-origin.x)/ux);
+        if (uy != 0) radius = MIN(radius, ((uy > 0 ? CGRectGetMaxY(bounds) : CGRectGetMinY(bounds))-origin.y)/uy);
+        CGFloat magnitude = MIN(1, (distance-deadZone)/MAX(1,radius-deadZone-1));
+        value = CGPointMake(ux*magnitude, -uy*magnitude);
+    }
+    if (!CGPointEqualToPoint(value, _aimIndicator.position)) {
+        [_aimIndicator updatePosition:value];
+        [_virtualController setPosition:value forDirectionPadElement:GCInputRightThumbstick];
+    }
+}
+- (void)finishAim {
+    _aimOwner = nil;
+    _aimIndicator.hidden = YES;
+    [_aimIndicator reset];
+    // Restore a separately held camera stick, otherwise send neutral.
+    [_virtualController setPosition:_overlay.rightStick.position forDirectionPadElement:GCInputRightThumbstick];
+}
 - (void)buttonChanged:(AKGamepadButton *)button {
     if ([self jumpsWithSpace:button]) {
         if (!button.pressed) { [self holdSpace:NO]; return; }
@@ -761,9 +849,12 @@ static const CGFloat AKJumpReachOuter = 146, AKJumpReachInner = 50, AKJumpReachA
                                     _overlay.buttons[@"dpad.up"].pressed - _overlay.buttons[@"dpad.down"].pressed);
         [_virtualController setPosition:value forDirectionPadElement:GCInputDirectionPad];
     } else [_virtualController setValue:button.pressed ? 1 : 0 forButtonElement:button.element];
+    // Release the shoulder while the direction is still present.
+    if (button == _aimOwner && !button.pressed) [self finishAim];
     if (button.sector >= 0) [self actionChanged:button];
 }
 - (void)stickChanged:(AKGamepadStick *)stick {
+    if (_aimOwner && stick == _overlay.rightStick) return;
     if (_visible && !_overlay.configuring) {
         [_haptics stickMoved:stick.position left:stick == _overlay.leftStick];
         [_virtualController setPosition:stick.position forDirectionPadElement:stick.element];

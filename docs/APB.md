@@ -12,14 +12,22 @@ This personal fork adds a virtual gamepad, optional WolkaraRoue mobile interface
 
 Turning off the mobile UI takes effect on the next Forever start. APB manages only an unchanged copy it installed. If a different copy already exists, back it up and move it out of the AddOns folder before enabling the bundled one. Keep the WTF folder for character settings. Other game flavors and visionOS don't get the mobile controls.
 
-## Sticky triggers in APB.3
+## Joystick targeting in APB.4
+
+In **Full gamepad**, tap RB to send a normal bumper press. To aim, press RB and slide in the desired direction without lifting. A translucent stick appears at the original touch point after 5 points of movement. Your thumb can leave the button. Return to the center to stop steering while holding RB. Lift to release RB and the right stick. WoW decides what to target according to your bindings.
+
+Open **Settings → Touch Controls · Forever → Triggers and bumpers** in the iPhone launcher. Each shoulder can use Normal, Sticky or Joystick targeting. New installs use sticky LT and RT, normal LB and joystick RB. APB.3 preferences you explicitly saved take priority until you select another mode. If RB still behaves as a regular button, choose Joystick targeting and relaunch Forever.
+
+Joystick sensitivity ranges from 50% to 200%. Start at 100% and increase it if you want shorter drags. Near a screen edge, full deflection needs less travel. The first targeting drag controls the right stick until released. The left stick remains available for movement. A separately held right stick resumes when targeting ends.
+
+## Sticky triggers
 
 Use Full gamepad. Tap RT, lift your thumb, then press X. RT turns blue and stays down until you release X. Tap LT and RT in sequence to use both together. Face buttons and D-pad directions consume the armed triggers when the last action lifts. Moving, looking around and targeting with LB or RB leave them armed.
 
 - Hold a trigger for at least 0.3 seconds or use it while touching an action for normal momentary input.
 - Double-tap within 0.32 seconds to lock a trigger across actions. An amber lock marks it. Tap a locked trigger once to clear it. To cancel a single blue tap, tap again after the double-tap window.
 - Open the controller menu to clear all modifiers. Typing, leaving the app or switching to a physical controller also clears them.
-- In the iPhone launcher, open Settings → Touch Controls · Forever → Sticky triggers and bumpers. LT and RT start sticky. LB and RB start momentary. Each has its own toggle. You can also disable locking, automatic release or modifier haptics. The in-game Haptics setting controls all feedback. Relaunch Forever after changing launcher settings.
+- In the iPhone launcher, open Settings → Touch Controls · Forever → Triggers and bumpers. Choose Sticky for any shoulder you want to arm. You can also disable locking, automatic release or modifier haptics. The in-game Haptics setting controls all feedback. Relaunch Forever after changing launcher settings.
 
 The touch layer sends controller inputs directly. WoW determines what each combination does. WolkaraRoue is optional.
 

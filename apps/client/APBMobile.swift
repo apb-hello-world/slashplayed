@@ -2,16 +2,35 @@ import Foundation
 import CryptoKit
 import SwiftUI
 
+private struct ShoulderMode: View {
+    let button: String
+    @AppStorage private var mode: String
+
+    init(_ button: String) {
+        self.button = button
+        let legacy = UserDefaults.standard.object(forKey: "APBSticky" + button) as? Bool
+        let initial = button == "RB" ? "joystick" : button.hasSuffix("T") ? "sticky" : "normal"
+        _mode = AppStorage(wrappedValue: legacy.map { $0 ? "sticky" : "normal" } ?? initial,
+                           "APBMode" + button)
+    }
+
+    var body: some View {
+        Picker(button, selection: $mode) {
+            Text("Normal").tag("normal")
+            Text("Sticky").tag("sticky")
+            Text("Joystick targeting").tag("joystick")
+        }
+        .pickerStyle(.menu)
+    }
+}
+
 struct APBControls: View {
     @AppStorage("APBCompactPad") private var compact = false
     @AppStorage("APBPadOff") private var off = false
     @AppStorage("APBMobile") private var mobile = false
     @AppStorage("APBMobileError") private var problem = ""
 
-    @AppStorage("APBStickyLT") private var stickyLT = true
-    @AppStorage("APBStickyRT") private var stickyRT = true
-    @AppStorage("APBStickyLB") private var stickyLB = false
-    @AppStorage("APBStickyRB") private var stickyRB = false
+    @AppStorage("APBAimSensitivity") private var sensitivity = 1.0
     @AppStorage("APBStickyLock") private var stickyLock = true
     @AppStorage("APBStickyRelease") private var stickyRelease = true
     @AppStorage("APBStickyHaptics") private var stickyHaptics = true
@@ -25,15 +44,20 @@ struct APBControls: View {
                     Text("Sticks and jump only").tag(true)
                 }
                 if !compact {
-                    DisclosureGroup("Sticky triggers and bumpers") {
-                        Toggle("Sticky LT", isOn: $stickyLT)
-                        Toggle("Sticky RT", isOn: $stickyRT)
-                        Toggle("Sticky LB", isOn: $stickyLB)
-                        Toggle("Sticky RB", isOn: $stickyRB)
+                    DisclosureGroup("Triggers and bumpers") {
+                        ShoulderMode("LT")
+                        ShoulderMode("RT")
+                        ShoulderMode("LB")
+                        ShoulderMode("RB")
+                        Text("Joystick sensitivity · \(Int((sensitivity * 100).rounded()))%")
+                        Slider(value: $sensitivity, in: 0.5...2, step: 0.1)
+                            .accessibilityLabel("Joystick targeting sensitivity")
+                        Text("Tap to press normally. Drag a targeting button to steer the right stick while holding it. Higher sensitivity needs less travel.")
+                            .font(.footnote)
                         Toggle("Double-tap to lock", isOn: $stickyLock)
                         Toggle("Release after action", isOn: $stickyRelease)
                         Toggle("Modifier haptics", isOn: $stickyHaptics)
-                        Text("Tap to arm, hold for normal input, or tap again to clear. Blue applies to the next face button or D-pad action. Amber stays locked. Changes apply at next game launch.")
+                        Text("For sticky buttons, tap to arm, hold for normal input, or tap again to clear. Blue applies to the next face button or D-pad action. Amber stays locked. Changes apply at next game launch.")
                             .font(.footnote)
                     }
                 }
