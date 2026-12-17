@@ -610,6 +610,8 @@ NSString *sp_game_reset(NSString *flavor) {
         else [failed addObject:[NSString stringWithFormat:@"%@ (%@)", path.lastPathComponent, error.localizedDescription]];
     }
     if (failed.count) return [NSString stringWithFormat:@"reset %@: couldn't delete %@", flavor, [failed componentsJoinedByString:@", "]];
+    if ([flavor isEqualToString:@"forever"])
+        [NSUserDefaults.standardUserDefaults removeObjectForKey:@"APBGraphicsBackup"];
     return [NSString stringWithFormat:@"reset %@ (Settings): deleted %@; WTF/Account kept", flavor,
                                       deleted.count ? [deleted componentsJoinedByString:@" and "] : @"nothing (already the defaults)"];
 }
@@ -786,6 +788,13 @@ int main(int argc, char **argv) {
     say(region_line(flavor, choice));
     region_sync(flavor, choice);
     game_region(flavor, choice);
+#if !TARGET_OS_VISION
+    if ([flavor isEqualToString:@"forever"]) {
+        NSString *profile = [NSUserDefaults.standardUserDefaults stringForKey:@"APBProfile"];
+        if ([profile isEqualToString:@"battery"]) setenv("SP_SCALE", "1", 0);
+        if ([profile isEqualToString:@"performance"] || [profile isEqualToString:@"balanced"]) setenv("SP_SCALE", "2", 0);
+    }
+#endif
     default_render_scale(flavor);
     skip_intro(flavor);
     flavor_info(flavor);
@@ -798,8 +807,6 @@ int main(int argc, char **argv) {
     say(addons);
 #if !TARGET_OS_VISION
     if ([flavor isEqualToString:@"forever"]) {
-        // A new install needs native gamepad input. Preserve an explicit setting.
-        if (!config_seed(flavor, @[@[@"GamePadEnable", @"1"]])) say(@"Unable to seed GamePadEnable");
         extern void apb_sync_mobile(void);
         apb_sync_mobile();
     }

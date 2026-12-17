@@ -24,7 +24,7 @@ CGPoint AKTouchGamepadStickPosition(CGPoint point, CGSize size) {
     return CGPointMake(x * scale,y * scale);
 }
 
-typedef NS_ENUM(NSInteger, AKLatch) { AKIdle, AKArmed, AKLocked };
+typedef NS_ENUM(NSInteger, AKLatch) { AKIdle, AKArmed, AKLocked, AKPaired };
 
 static BOOL AKStickyOption(NSString *suffix, BOOL fallback) {
     NSNumber *value = [NSUserDefaults.standardUserDefaults objectForKey:[@"APBSticky" stringByAppendingString:suffix]];
@@ -78,14 +78,15 @@ static NSString *AKShoulderMode(NSString *key) {
 }
 - (void)setLatch:(AKLatch)state {
     _latch = state;
-    self.accessibilityValue = state == AKLocked ? @"Locked" : state == AKArmed ? @"Armed" : nil;
-    [self setImage:state == AKLocked ? [UIImage systemImageNamed:@"lock.fill"] : nil forState:UIControlStateNormal];
+    self.accessibilityValue = state == AKPaired ? @"Bumpers locked" : state == AKLocked ? @"Locked" : state == AKArmed ? @"Armed" : nil;
+    [self setImage:state == AKPaired ? [UIImage systemImageNamed:@"link"] : state == AKLocked ? [UIImage systemImageNamed:@"lock.fill"] : nil forState:UIControlStateNormal];
     self.tintColor = UIColor.whiteColor;
     [self paintButton];
 }
 - (void)paintButton {
     UIColor *color = _pressed ? [UIColor colorWithRed:0.1 green:0.55 blue:0.65 alpha:0.8] : [UIColor colorWithWhite:0.13 alpha:0.64];
     if (_latch == AKArmed) color = [UIColor colorWithRed:.04 green:.37 blue:.95 alpha:1];
+    if (_latch == AKPaired) color = UIColor.systemPurpleColor;
     if (_latch == AKLocked) color = [UIColor colorWithRed:.85 green:.46 blue:.02 alpha:1];
     if (_sector >= 0) _sectorLayer.fillColor = color.CGColor; else self.backgroundColor = color;
 }
@@ -130,7 +131,7 @@ static NSString *AKShoulderMode(NSString *key) {
 }
 - (void)touchesEnded:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
     if (!_aimMoved) { [super touchesEnded:touches withEvent:event]; return; }
-    [self releaseInput];
+    [self tapEnded];
 }
 - (void)touchesCancelled:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
     if (!_aimMoved) { [super touchesCancelled:touches withEvent:event]; return; }
@@ -623,7 +624,87 @@ static const CGFloat AKJumpReachOuter = 146, AKJumpReachInner = 50, AKJumpReachA
 }
 @end
 
+// Separate relative surface and buttons so lifting the moving thumb does
+// not release a window being dragged. Blank areas still pass through.
+@interface AKTrackSurface : UIControl
+@property(nonatomic) CGPoint previous;
+@property(nonatomic) CGFloat speed;
+@property(nonatomic, copy) void (^motion)(CGPoint);
+@end
+@implementation AKTrackSurface
+- (BOOL)beginTrackingWithTouch:(UITouch *)touch withEvent:(UIEvent *)event {
+    self.previous = [touch locationInView:self];
+    return YES;
+}
+- (BOOL)continueTrackingWithTouch:(UITouch *)touch withEvent:(UIEvent *)event {
+    CGPoint p = [touch locationInView:self];
+    if (_motion) _motion(CGPointMake((p.x-_previous.x)*_speed,(p.y-_previous.y)*_speed));
+    _previous = p;
+    return YES;
+}
+@end
+
+@interface AKTrackpad : UIView
+@property(nonatomic) AKTrackSurface *surface;
+@property(nonatomic) NSArray<AKGamepadButton *> *clicks;
+- (void)releaseClicks;
+@end
+@implementation AKTrackpad
+- (instancetype)initWithFrame:(CGRect)frame {
+    if ((self = [super initWithFrame:frame])) {
+        self.multipleTouchEnabled = YES;
+        self.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+        self.layer.zPosition = 2;
+        _surface = [AKTrackSurface new];
+        _surface.accessibilityIdentifier = @"apb.trackpad";
+        _surface.backgroundColor = [UIColor colorWithWhite:.08 alpha:.48];
+        _surface.layer.cornerRadius = 24;
+        _surface.layer.borderWidth = 1.5;
+        _surface.layer.borderColor = [UIColor colorWithWhite:1 alpha:.55].CGColor;
+        CGFloat speed = [NSUserDefaults.standardUserDefaults doubleForKey:@"APBPadSpeed"];
+        _surface.speed = speed >= .5 && speed <= 3 ? speed : 1;
+        UILabel *label = [[UILabel alloc] initWithFrame:CGRectMake(0,10,0,24)];
+        label.text = @"Trackpad"; label.textColor = UIColor.whiteColor;
+        label.font = [UIFont systemFontOfSize:14 weight:UIFontWeightMedium];
+        label.textAlignment = NSTextAlignmentCenter;
+        label.autoresizingMask = UIViewAutoresizingFlexibleWidth;
+        [_surface addSubview:label];
+        [self addSubview:_surface];
+        _clicks = @[[AKGamepadButton new],[AKGamepadButton new]];
+        for (NSInteger i=0; i<2; i++) {
+            AKGamepadButton *button = _clicks[i];
+            button.tag = i;
+            button.accessibilityIdentifier = i ? @"apb.rightClick" : @"apb.leftClick";
+            [button setTitle:i ? @"Right" : @"Left" forState:UIControlStateNormal];
+            [self addSubview:button];
+        }
+    }
+    return self;
+}
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    CGRect box = UIEdgeInsetsInsetRect(self.bounds,self.safeAreaInsets);
+    CGFloat side = MAX(88,MIN(272,MIN(box.size.width*.44,box.size.height-74)));
+    CGFloat y = CGRectGetMaxY(box)-14;
+    _surface.frame = CGRectMake(CGRectGetMaxX(box)-side-14,y-side,side,side);
+    CGFloat width = MIN(108, (box.size.width-side-48)/2);
+    for (NSInteger i=0; i<2; i++)
+        _clicks[i].frame = CGRectMake(CGRectGetMinX(box)+14+i*(width+10),y-72,width,72);
+}
+- (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event {
+    UIView *hit = [super hitTest:point withEvent:event];
+    return hit == self ? nil : hit;
+}
+- (void)releaseClicks {
+    for (AKGamepadButton *button in _clicks) [button releaseInput];
+}
+@end
+
 @implementation AKTouchGamepad {
+    AKTrackpad *_trackpad;
+    AKGamepadButton *_lb, *_rb;
+    BOOL _pairEnabled, _paired, _unlocking, _candidate;
+    NSTimeInterval _pairTime;
     __weak UIView *_host;
     GCVirtualController *_virtualController;
     AKGamepadOverlay *_overlay;
@@ -663,6 +744,9 @@ static const CGFloat AKJumpReachOuter = 146, AKJumpReachInner = 50, AKJumpReachA
             }
         }
         _modifiers = modifiers.copy;
+        _lb = _overlay.buttons[GCInputLeftShoulder];
+        _rb = _overlay.buttons[GCInputRightShoulder];
+        _pairEnabled = ![NSUserDefaults.standardUserDefaults boolForKey:@"APBNoPair"];
         _lockEnabled = AKStickyOption(@"Lock", YES);
         _autoRelease = AKStickyOption(@"Release", YES);
         _modifierFeedback = AKStickyOption(@"Haptics", YES);
@@ -742,7 +826,62 @@ static const CGFloat AKJumpReachOuter = 146, AKJumpReachInner = 50, AKJumpReachA
     _spaceDown = down;
     [(id<AKTouchControlsDelegate>)_host touchKey:49 characters:@" " pressed:down];
 }
+- (void)unlockPair {
+    if (!_paired) return;
+    _paired = NO;
+    for (AKGamepadButton *button in @[_lb,_rb]) {
+        button.latch = AKIdle;
+        [_virtualController setValue:0 forButtonElement:button.element];
+    }
+}
+// Observe two short overlapping presses. A regular tap never waits for
+// a second tap and an aiming drag cannot complete the gesture.
+- (BOOL)pairEvent:(AKGamepadButton *)button {
+    if (!_pairEnabled || (button != _lb && button != _rb)) return NO;
+    AKGamepadButton *other = button == _lb ? _rb : _lb;
+    NSTimeInterval now = NSProcessInfo.processInfo.systemUptime;
+    if (_paired) {
+        if (button.pressed) {
+            [self unlockPair];
+            _unlocking = YES;
+            if (_modifierFeedback) [_haptics modifierChangedLocked:NO];
+        }
+        return YES;
+    }
+    if (_unlocking) {
+        _unlocking = button.pressed || other.pressed;
+        return YES;
+    }
+    if (button.pressed) {
+        button.downAt = now;
+        _candidate = other.pressed && now-other.downAt <= .18 && !_aimOwner;
+        if (!_candidate && other.pressed) _pairTime = 0;
+        return NO;
+    }
+    if (!_candidate || !button.tap || button == _aimOwner) {
+        _candidate = NO;
+        _pairTime = 0;
+        return NO;
+    }
+    if (other.pressed) return NO;
+    _candidate = NO;
+    if (!_pairTime || now-_pairTime > .48) {
+        _pairTime = now;
+        return NO;
+    }
+    _pairTime = 0;
+    _paired = YES;
+    for (AKGamepadButton *bumper in @[_lb,_rb]) {
+        bumper.latch = AKPaired;
+        [_virtualController setValue:1 forButtonElement:bumper.element];
+    }
+    if (_modifierFeedback) [_haptics modifierChangedLocked:YES];
+    return YES;
+}
 - (void)clearModifiers {
+    _candidate = _unlocking = NO;
+    _pairTime = 0;
+    [self unlockPair];
     for (AKGamepadButton *button in _modifiers) {
         if (button.latch != AKIdle) {
             button.latch = AKIdle;
@@ -793,11 +932,13 @@ static const CGFloat AKJumpReachOuter = 146, AKJumpReachInner = 50, AKJumpReachA
     }
 }
 - (void)aimFrom:(AKGamepadButton *)source origin:(CGPoint)origin point:(CGPoint)point {
-    if (!_visible || _overlay.configuring || (_aimOwner && _aimOwner != source)) return;
+    if (_trackpad || _paired || _unlocking || !_visible || _overlay.configuring || (_aimOwner && _aimOwner != source)) return;
     CGFloat dx = point.x-origin.x, dy = point.y-origin.y;
     CGFloat distance = hypot(dx, dy), deadZone = 5;
     if (!isfinite(distance) || (!_aimOwner && distance <= deadZone)) return;
     if (!_aimOwner) {
+        _candidate = NO;
+        _pairTime = 0;
         _aimOwner = source;
         if (!_aimIndicator) {
             _aimIndicator = [[AKGamepadStick alloc] initWithFrame:CGRectMake(0,0,78,78)];
@@ -842,6 +983,7 @@ static const CGFloat AKJumpReachOuter = 146, AKJumpReachInner = 50, AKJumpReachA
     }
     if (!_visible || _overlay.configuring) return;
     if (button.pressed && [button.element isEqualToString:GCInputButtonMenu]) [self clearModifiers];
+    if ([self pairEvent:button]) return;
     if ([_modifiers containsObject:button]) { [self modifierChanged:button]; return; }
     if (button.pressed) [_haptics buttonPressed];
     if ([button.element hasPrefix:@"dpad."]) {
@@ -854,13 +996,14 @@ static const CGFloat AKJumpReachOuter = 146, AKJumpReachInner = 50, AKJumpReachA
     if (button.sector >= 0) [self actionChanged:button];
 }
 - (void)stickChanged:(AKGamepadStick *)stick {
-    if (_aimOwner && stick == _overlay.rightStick) return;
+    if (_trackpad || (_aimOwner && stick == _overlay.rightStick)) return;
     if (_visible && !_overlay.configuring) {
         [_haptics stickMoved:stick.position left:stick == _overlay.leftStick];
         [_virtualController setPosition:stick.position forDirectionPadElement:stick.element];
     }
 }
 - (void)disconnectController {
+    [self closeTrackpad];
     [self holdSpace:NO];
     GCVirtualController *controller = _virtualController;
     // Explicitly release our held controls before removing the virtual device.
@@ -930,6 +1073,29 @@ static const CGFloat AKJumpReachOuter = 146, AKJumpReachInner = 50, AKJumpReachA
     [_apbPopup removeFromSuperview];
     _apbPopup = nil;
 }
+- (void)clickChanged:(AKGamepadButton *)button {
+    if (self.mouseButton) self.mouseButton(button.tag,button.pressed);
+}
+- (void)closeTrackpad {
+    if (!_trackpad) return;
+    [_trackpad releaseClicks];
+    _trackpad.surface.motion = nil;
+    [_trackpad removeFromSuperview];
+    _trackpad = nil;
+    _overlay.hidden = !_visible;
+    if (self.trackpadChanged) self.trackpadChanged(NO);
+}
+- (void)openTrackpad {
+    if (!_visible || _overlay.configuring || _trackpad) return;
+    [_overlay reset];
+    _overlay.hidden = YES;
+    _trackpad = [[AKTrackpad alloc] initWithFrame:_host.bounds];
+    _trackpad.surface.motion = self.mouseMotion;
+    for (AKGamepadButton *button in _trackpad.clicks)
+        [button addTarget:self action:@selector(clickChanged:) forControlEvents:UIControlEventValueChanged];
+    [_host addSubview:_trackpad];
+    if (self.trackpadChanged) self.trackpadChanged(YES);
+}
 - (void)padChoice:(UIButton *)sender {
     [self dismissPadMenu];
     if (sender.tag == 0) {
@@ -937,7 +1103,10 @@ static const CGFloat AKJumpReachOuter = 146, AKJumpReachInner = 50, AKJumpReachA
         [NSUserDefaults.standardUserDefaults setBool:!self.enabled forKey:@"APBPadOff"];
     } else if (sender.tag == 1) {
         if (self.visible) [self toggleSettings];
+    } else if (sender.tag == 3) {
+        if (_trackpad) [self closeTrackpad]; else [self openTrackpad];
     } else if (self.chatRequested) {
+        [self closeTrackpad];
         self.chatRequested();
     }
 }
@@ -946,6 +1115,7 @@ static const CGFloat AKJumpReachOuter = 146, AKJumpReachInner = 50, AKJumpReachA
     if (_invalidated || self.configuring || _keyboardVisible || !_host) return;
     [self dismissPadMenu];
     [_overlay reset];
+    [_trackpad releaseClicks];
     _apbPopup = [UIView new];
     _apbPopup.frame = _host.bounds;
     _apbPopup.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
@@ -957,16 +1127,16 @@ static const CGFloat AKJumpReachOuter = 146, AKJumpReachInner = 50, AKJumpReachA
     [outside addTarget:self action:@selector(dismissPadMenu) forControlEvents:UIControlEventTouchUpInside];
     [_host addSubview:_apbPopup];
     NSArray *titles = @[self.enabled ? @"Disable Touch Controls" : @"Enable Touch Controls",
-                        @"Customize Layout", @"Chat"];
-    for (NSInteger i = 0; i < 3; i++) {
+                        @"Customize Layout", @"Chat", _trackpad ? @"Return to Gamepad" : @"Trackpad"];
+    for (NSUInteger i = 0; i < titles.count; i++) {
         UIButton *choice = [UIButton buttonWithType:UIButtonTypeCustom];
         choice.frame = CGRectMake(CGRectGetMidX(_host.bounds)-120, CGRectGetMaxY(button.frame)+4+i*48, 240, 46);
         choice.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin | UIViewAutoresizingFlexibleRightMargin;
         choice.layer.cornerRadius = 10;
         choice.backgroundColor = [UIColor colorWithWhite:.12 alpha:.98];
         choice.tag = i;
-        choice.accessibilityIdentifier = @[@"apb.toggle", @"apb.customize", @"apb.chat"][i];
-        choice.enabled = i != 1 || self.visible;
+        choice.accessibilityIdentifier = @[@"apb.toggle", @"apb.customize", @"apb.chat",@"apb.mouse"][i];
+        choice.enabled = (i != 1 && i != 3) || self.visible;
         [choice setTitle:titles[i] forState:UIControlStateNormal];
         [choice setTitleColor:UIColor.grayColor forState:UIControlStateDisabled];
         [choice addTarget:self action:@selector(padChoice:) forControlEvents:UIControlEventTouchUpInside];
@@ -974,7 +1144,7 @@ static const CGFloat AKJumpReachOuter = 146, AKJumpReachInner = 50, AKJumpReachA
     }
 }
 
-- (void)toggleSettings { [_overlay toggleSettings]; }
+- (void)toggleSettings { [self closeTrackpad]; [_overlay toggleSettings]; }
 - (void)invalidate {
     [self dismissPadMenu];
     [_overlay finishConfiguration];

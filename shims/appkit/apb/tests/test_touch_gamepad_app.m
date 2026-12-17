@@ -2,6 +2,7 @@
 // manual testing of Apple's real virtual controller. No game or network.
 #import <UIKit/UIKit.h>
 #import "../TouchGamepad.h"
+#import "../Thermal.h"
 #import "../TouchGamepadLayout.h"
 #import "../TouchHaptics.h"
 #include <assert.h>
@@ -363,10 +364,78 @@ static void TestAim(UIView *host, AKPreviewGamepad *manager) {
     assert(indicator.hidden && !pad.rightShoulder.pressed && pad.rightThumbstick.xAxis.value==0);
     puts("APB_AIM_PASS: tap, dead zone, analog drag, diagonal outside button, screen edge, release, cancellation and settings reset.");
 }
+static void PairTap(UIControl *lb,UIControl *rb) {
+    [lb sendActionsForControlEvents:UIControlEventTouchDown];
+    [rb sendActionsForControlEvents:UIControlEventTouchDown];
+    [lb sendActionsForControlEvents:UIControlEventTouchUpInside];
+    [rb sendActionsForControlEvents:UIControlEventTouchUpInside];
+}
+static void TestAPB5(UIView *host, AKPreviewGamepad *manager) {
+    assert(APBFrameLimit(@"off",YES,NSProcessInfoThermalStateCritical)==0);
+    assert(APBFrameLimit(@"performance",YES,NSProcessInfoThermalStateNominal)==60);
+    assert(APBFrameLimit(@"performance",YES,NSProcessInfoThermalStateFair)==40);
+    assert(APBFrameLimit(@"balanced",YES,NSProcessInfoThermalStateSerious)==30);
+    assert(APBFrameLimit(@"battery",YES,NSProcessInfoThermalStateCritical)==20);
+    assert(APBFrameLimit(@"battery",YES,NSProcessInfoThermalStateFair)==30);
+    assert(APBFrameLimit(@"balanced",NO,NSProcessInfoThermalStateCritical)==40);
+    GCExtendedGamepad *pad=manager.created.controller.extendedGamepad;
+    UIControl *lb=Button(host,GCInputLeftShoulder), *rb=Button(host,GCInputRightShoulder);
+    PairTap(lb,rb); Drain();
+    assert(!pad.leftShoulder.pressed && !pad.rightShoulder.pressed);
+    PairTap(rb,lb); Drain();
+    assert(pad.leftShoulder.pressed && pad.rightShoulder.pressed);
+    assert([lb.accessibilityValue isEqual:@"Bumpers locked"]);
+    AKFixtureTouch *touch=[AKFixtureTouch new];
+    UIControl *camera=(id)Find(host,@"tolkara.gamepad.rightStick");
+    touch.point=CGPointMake(camera.bounds.size.width/2,0);
+    [camera beginTrackingWithTouch:touch withEvent:nil]; Drain();
+    assert(pad.leftShoulder.pressed && pad.rightShoulder.pressed && pad.rightThumbstick.yAxis.value==1);
+    [camera cancelTrackingWithEvent:nil];
+    TapPad(rb); Drain(); assert(!pad.leftShoulder.pressed && !pad.rightShoulder.pressed);
+    PairTap(lb,rb); PairTap(lb,rb);
+    __block CGPoint total=CGPointZero;
+    __block NSUInteger held=0;
+    manager.mouseButton=^(NSInteger b, BOOL down) {
+        if (down) held |= 1u<<b; else held &= ~(1u<<b);
+    };
+    manager.mouseMotion=^(CGPoint delta) {
+        assert(held==1);
+        total.x+=delta.x; total.y+=delta.y;
+    };
+    UIButton *menu=(id)Find(host,@"apb.settings");
+    [manager showMenuFromButton:menu]; TapPad((id)Find(host,@"apb.mouse"));
+    Drain(); [host layoutIfNeeded];
+    assert(!pad.leftShoulder.pressed && !pad.rightShoulder.pressed);
+    UIControl *surface=(id)Find(host,@"apb.trackpad"), *left=(id)Find(host,@"apb.leftClick");
+    UIControl *right=(id)Find(host,@"apb.rightClick");
+    for (UIControl *control in @[surface,left,right]) {
+        CGPoint point=[control.superview convertPoint:control.center toView:host];
+        assert([host hitTest:point withEvent:nil]==control);
+    }
+    [left sendActionsForControlEvents:UIControlEventTouchDown]; assert(held==1);
+    for (NSInteger i=0;i<2;i++) {
+        touch.point=CGPointMake(40,40);
+        assert([surface beginTrackingWithTouch:touch withEvent:nil]);
+        touch.point=CGPointMake(50,37);
+        assert([surface continueTrackingWithTouch:touch withEvent:nil]);
+        [surface endTrackingWithTouch:touch withEvent:nil];
+    }
+    assert(held==1 && total.x==20 && total.y==-6);
+    [left sendActionsForControlEvents:UIControlEventTouchUpInside]; assert(held==0);
+    [right sendActionsForControlEvents:UIControlEventTouchDown]; assert(held==2);
+    [manager showMenuFromButton:menu]; assert(held==0);
+    TapPad((id)Find(host,@"apb.mouse"));
+    assert(!Find(host,@"apb.trackpad") && !lb.superview.hidden);
+    manager.mouseMotion=nil; manager.mouseButton=nil;
+    manager.feedback.limits=0;
+    puts("APB5_PASS: bumper pair with camera, unlock, trackpad drag across lifts, click release, thermal targets.");
+}
+
 static void TestNativeInput(UIView *host, AKPreviewGamepad *manager) {
     GCExtendedGamepad *pad=manager.created.controller.extendedGamepad;
     assert(pad && manager.visible);
     [host layoutIfNeeded];
+    TestAPB5(host,manager);
     TestAim(host,manager);
     TestSticky(host,manager);
     assert(manager.feedback.limits == 2); // Two lock cues.
@@ -618,13 +687,26 @@ static void TestLifecycle(UIView *host) {
     CFRunLoopRunInMode(kCFRunLoopDefaultMode,0.03,false);
     assert(pad.visible && pad.connections==2);
     [host layoutIfNeeded];
+    __block BOOL dragging = NO;
+    pad.mouseButton = ^(NSInteger b, BOOL down) { dragging = down; };
+    [pad showMenuFromButton:[UIButton new]];
+    TapPad((id)Find(host,@"apb.mouse"));
+    [(UIControl *)Find(host,@"apb.leftClick") sendActionsForControlEvents:UIControlEventTouchDown];
+    assert(dragging);
+    [pad toggleSettings]; assert(!dragging && !Find(host,@"apb.trackpad"));
+    [pad toggleSettings];
     TapPad(Button(host,GCInputLeftTrigger));
     assert(pad.lastConnection.held.count == 1);
     pad.devices=@[]; pad.keyboardVisible=YES; assert(!pad.visible && pad.lastConnection.disconnects);
     pad.keyboardVisible=NO; [pad.lastConnection finish:nil]; assert(pad.visible);
     TapPad(Button(host,GCInputRightTrigger)); TapPad(Button(host,GCInputRightTrigger));
     assert(pad.lastConnection.held.count == 1);
+    [pad showMenuFromButton:[UIButton new]];
+    TapPad((id)Find(host,@"apb.mouse"));
+    [(UIControl *)Find(host,@"apb.rightClick") sendActionsForControlEvents:UIControlEventTouchDown];
+    assert(dragging && !pad.lastConnection.held.count);
     [NSNotificationCenter.defaultCenter postNotificationName:UIApplicationWillResignActiveNotification object:nil];
+    assert(!dragging && !Find(host,@"apb.trackpad"));
     assert(!pad.visible);
     [NSNotificationCenter.defaultCenter postNotificationName:UIApplicationDidBecomeActiveNotification object:nil];
     // Keyboard opening while connect is pending cancels a late success.

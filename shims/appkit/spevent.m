@@ -606,6 +606,7 @@ static void sp_hover_test_grid(void) {
 // SP_CURSOR_SYSTEM=1 keeps the system pointer.
 
 static UIView *sp_cursor_view;
+static UIView *apb_track_cursor;
 static id sp_cursor_current;      // the NSCursor last set
 static NSData *sp_cursor_pixels;  // its pixels, as last drawn
 static CGPoint sp_cursor_hot;     // points from the image's top left
@@ -625,6 +626,10 @@ static void sp_cursor_update(void) {
     if (!sp_cursor_view) return;
     BOOL show = sp_cursor_current && !sp_cursor_hide_count && sp_pointer_inside;
     sp_cursor_view.hidden = !show;
+    if (apb_track_cursor) {
+        apb_track_cursor.hidden = show || sp_mouse_frozen;
+        apb_track_cursor.center = sp_to_uikit(sp_mouse);
+    }
     if (!show) return;
     CGPoint at = sp_to_uikit(sp_mouse);
     CGPoint origin = CGPointMake(at.x - sp_cursor_hot.x, at.y - sp_cursor_hot.y);
@@ -700,13 +705,12 @@ static void sp_pointer_lock_update(void) {
     return sp_pointer_lock_wanted() && sp_mouse_frozen;
 }
 #if !TARGET_OS_VISION
-// iPad: the game gets the whole screen; the home indicator fades, and a swipe from an edge needs a
-// second swipe (the first goes to the game).
+// Keep edge deferral active during Forever instead of requesting auto-hide too.
 - (BOOL)prefersStatusBarHidden {
     return YES;
 }
 - (BOOL)prefersHomeIndicatorAutoHidden {
-    return YES;
+    return !getenv("SP_SYSTEM_FLAVOR") || strcmp(getenv("SP_SYSTEM_FLAVOR"), "_forever_") != 0;
 }
 - (UIRectEdge)preferredScreenEdgesDeferringSystemGestures {
     return UIRectEdgeAll;
@@ -839,6 +843,10 @@ static double sp_chord_window(void) {
 #if !TARGET_OS_VISION
     AKTouchGamepad *_apbPad;
     UIButton *_apbButton;
+    UILabel *_apbHeat;
+    id _apbHeatObserver;
+    NSUInteger _apbHeldMouse;
+    BOOL _apbWasInside;
 #endif
     NSMutableArray<UITouch *> *_touches;  // the touches down, acting as the mouse
     NSMutableArray<UITouch *> *_chord;    // fingers landed together, pressing nothing until resolved

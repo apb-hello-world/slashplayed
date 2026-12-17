@@ -12,6 +12,7 @@
 // frame. The drawable has to be readable for that: framebufferOnly is turned off.
 
 #import <Metal/Metal.h>
+#import <QuartzCore/CAMetalLayer.h>
 #include "sphoverstrip.h"
 
 __asm__(".linker_option \"-framework\", \"Metal\"");
@@ -174,26 +175,58 @@ static void sp_hover_capture(id<MTLCommandBuffer> cb, id drawable) {
     }];
 }
 
+#import "apb/Thermal.h"
+static _Atomic int apbFPS;
+static void apbWatchHeat(void) {
+#if !TARGET_OS_VISION
+    if (!getenv("SP_SYSTEM_FLAVOR") || strcmp(getenv("SP_SYSTEM_FLAVOR"), "_forever_")) return;
+    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+    NSString *profile = [defaults stringForKey:@"APBProfile"];
+    if (!APBFrameLimit(profile, NO, NSProcessInfoThermalStateNominal)) return;
+    BOOL adaptive = ![defaults objectForKey:@"APBAdaptive"] || [defaults boolForKey:@"APBAdaptive"];
+    void (^update)(NSNotification *) = ^(NSNotification *note) {
+        apbFPS = (int)APBFrameLimit(profile, adaptive, NSProcessInfo.processInfo.thermalState);
+    };
+    update(nil);
+    if (adaptive) [NSNotificationCenter.defaultCenter addObserverForName:NSProcessInfoThermalStateDidChangeNotification
+        object:nil queue:nil usingBlock:update];
+#endif
+}
+
+// Pace only the game's layer. Leave other Metal surfaces and slower client requests alone.
+static CFTimeInterval apbInterval(id drawable) {
+    int fps = apbFPS;
+    if (!fps || ![drawable respondsToSelector:@selector(layer)] ||
+        [(id<CAMetalDrawable>)drawable layer] != sp_hover_metal_layer) return 0;
+    return 1.0 / fps;
+}
+static void (*sp_present_after_orig)(id, SEL, id, CFTimeInterval);
 static void (*sp_present_orig)(id, SEL, id);
 static void sp_present(id self, SEL _cmd, id drawable) {
     sp_loading_frame();
     sp_stats_frame();
     sp_hover_capture(self, drawable);
-    sp_present_orig(self, _cmd, drawable);
+    CFTimeInterval interval = apbInterval(drawable);
+    if (interval && sp_present_after_orig)
+        sp_present_after_orig(self, @selector(presentDrawable:afterMinimumDuration:), drawable, interval);
+    else sp_present_orig(self, _cmd, drawable);
 }
 static void (*sp_present_at_orig)(id, SEL, id, CFTimeInterval);
 static void sp_present_at(id self, SEL _cmd, id drawable, CFTimeInterval t) {
     sp_loading_frame();
     sp_stats_frame();
     sp_hover_capture(self, drawable);
-    sp_present_at_orig(self, _cmd, drawable, t);
+    CFTimeInterval interval = apbInterval(drawable);
+    if (interval && sp_present_after_orig && t <= CACurrentMediaTime())
+        sp_present_after_orig(self, @selector(presentDrawable:afterMinimumDuration:), drawable, interval);
+    else sp_present_at_orig(self, _cmd, drawable, t);
 }
-static void (*sp_present_after_orig)(id, SEL, id, CFTimeInterval);
 static void sp_present_after(id self, SEL _cmd, id drawable, CFTimeInterval t) {
     sp_loading_frame();
     sp_stats_frame();
     sp_hover_capture(self, drawable);
-    sp_present_after_orig(self, _cmd, drawable, t);
+    CFTimeInterval interval = apbInterval(drawable);
+    sp_present_after_orig(self, _cmd, drawable, MAX(t,interval));
 }
 
 // Called with the client's CAMetalLayer when it goes on screen (-[NSView setLayer:]). The client makes
@@ -219,6 +252,7 @@ static void sp_hover_attach(CALayer *layer) {
     id<MTLDevice> dev = [layer valueForKey:@"device"] ?: MTLCreateSystemDefaultDevice();
     id<MTLCommandBuffer> cb = [[dev newCommandQueue] commandBuffer];
     Class c = object_getClass(cb);
+    apbWatchHeat();
     sp_stats_hook_gpu(c);
     Method m;
     if ((m = class_getInstanceMethod(c, @selector(presentDrawable:))))

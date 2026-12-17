@@ -8,9 +8,31 @@ This personal fork adds a virtual gamepad, optional WolkaraRoue mobile interface
 2. On Wi-Fi, open Slashplayed on your phone. Tap Forever on the phone to choose the optional mobile interface. If you launch through the Mac first, use the phone's Settings → Touch Controls · Forever to enable it before the next session.
 3. Tap the gamepad at the top of the game to enable or disable automatic controls, customize them or open chat. Select Customize Layout to change opacity, button sizes, haptics and placement. In Settings → Touch Controls · Forever, choose Full gamepad for A/B/X/Y, shoulders, triggers and D-pad. APB.2 starts with this layout even if APB.1 hid those buttons. Previous positions and sizes are retained. Choose Sticks and jump only to opt back into the compact layout. The same choice is pinned at the top of Customize Layout as Full gamepad or Sticks + jump. The preview shows the same buttons as gameplay. The compact layout uses Space for Jump. The full pad follows the game’s bindings.
 4. Tap an empty wheel slot to assign a spell. Drag a spell to spin the wheel. Type `/mobile` outside combat to adjust the interface. Mobile UI settings are per character. F12 opens WolkaraRoue's selected chat channel while the add-on is active.
-5. Connect a physical controller during gameplay to hide the virtual gamepad. Disconnect it to bring back automatic controls. The spell wheels stay available. Typing suspends virtual input. The launcher seeds GamePadEnable only if absent. If controls register but don't work as expected, check WoW's gamepad setting and bindings.
+5. Connect a physical controller during gameplay to hide the virtual gamepad. Disconnect it to bring back automatic controls. The spell wheels stay available. Typing suspends virtual input. With automatic virtual controls on, the iPhone launcher sets GamePadEnable to 1 on each Forever launch. Turn off **Enable WoW gamepad input at launch** to leave this setting alone. Changing touch controls mid-session does not rewrite a running game’s settings. If controls register but don't work as expected, check WoW's gamepad setting and bindings.
 
 Turning off the mobile UI takes effect on the next Forever start. APB manages only an unchanged copy it installed. If a different copy already exists, back it up and move it out of the AddOns folder before enabling the bundled one. Keep the WTF folder for character settings. Other game flavors and visionOS don't get the mobile controls.
+
+## Trackpad and paired bumpers in APB.5
+
+Tap the controller icon → **Trackpad**. Slide on the square at right to move the mouse. Lift and reposition your thumb to keep moving. Use **Left** or **Right** at the bottom left to click. To move a window in Blizzard Edit Mode, point at its handle, hold Left, slide your other thumb on the square, then release Left. The mouse icon → **Return to Gamepad** brings the pad back. The launcher has a Trackpad speed slider under Touch Controls · Forever. APB leaves Blizzard’s action bars and saved layouts alone.
+
+On the full gamepad, tap LB and RB together twice. Start each pair within 180 ms of each other, lift both thumbs between pairs and finish the second pair within 480 ms of the first. Purple links indicate that both bumpers are held. Move the camera stick vertically for zoom with the default bindings. Tap either bumper to release both. Taps go to WoW immediately, so the first pair can also trigger the assigned actions. Dragging to aim cancels recognition. Disable this shortcut under Triggers and bumpers.
+
+During Forever, Slashplayed asks iOS to defer edge gestures and leaves the home indicator available. iOS handles the final gesture decision.
+
+## Thermal management in APB.5
+
+The iPhone launcher starts on **Use my settings**. Choose a profile under Settings → Thermal management · Forever, then launch Forever. These are targets. Actual frame rates depend on the game and display.
+
+| Profile | FPS target | Slashplayed scale | WoW render scale |
+| --- | ---: | ---: | ---: |
+| Performance | 60 | 2× | 65% |
+| Balanced | 40 | 2× | 50% |
+| Battery saver | 30 | 1× | 80% |
+
+Balanced keeps the UI at 2× while reducing world rendering cost. Battery saver can make text less sharp. The display override lasts for the game process. Explicit developer SP_SCALE overrides win. APB saves the original useMaxFPS, maxFPS and renderScale lines before the first profile and reapplies the selected profile at each launch. Choose Use my settings and start Forever to restore them. Changes to these three values made while a profile is active can be overwritten. Reset Game Settings clears the saved graphics backup.
+
+**Adapt frame rate to heat** defaults on for active profiles. It requests slower Metal presentation as iOS reports Warm (40), Hot (30) and Critical (20), always capped by the profile. Explicit future presentation timestamps remain under game control. **Show thermal status in game** adds the iOS state beside the gamepad icon, even with profiles off. The display scale and graphics settings change only at launch. Apple’s screen dimming and thermal protections stay in effect.
 
 ## Joystick targeting in APB.4
 
