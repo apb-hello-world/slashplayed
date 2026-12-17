@@ -18,3 +18,5 @@ cc -O1 -Wall -o "$OUT/decode" decode.c -lm
 "${LUA:-lua}" mockwow.lua ../SPKeyboard/SPKeyboard.lua 10 focus > "$OUT/focus.txt"
 "$OUT/decode" K 3 < "$OUT/focus.txt"
 "${LUA:-lua}" spmovie.lua ../SPMovie/SPMovie.lua
+"${LUA:-lua}" mockwow.lua ../SPKeyboard/SPKeyboard.lua 10 focus controls > "$OUT/controls.txt"
+"$OUT/decode" K 3 controls < "$OUT/controls.txt"

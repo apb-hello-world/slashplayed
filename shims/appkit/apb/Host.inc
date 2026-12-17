@@ -3,6 +3,7 @@
 - (void)touchKey:(unsigned short)code characters:(NSString *)chars pressed:(BOOL)pressed {
     SPEvent *e = sp_event(pressed ? SPKeyDown : SPKeyUp);
     e->keyCode = code;
+    if (sp_function_char(code) >= 0xF700) e->modifierFlags |= SPFunction;
     e->characters = e->charactersIgnoringModifiers = chars;
     sp_post(e);
 }
@@ -21,8 +22,6 @@
 
 - (void)apbAttach {
     if (!self.window) {
-        if (_apbHeatObserver) [NSNotificationCenter.defaultCenter removeObserver:_apbHeatObserver];
-        _apbHeatObserver = nil;
         [_apbHeat removeFromSuperview]; _apbHeat = nil;
         [_apbPad invalidate];
         _apbPad = nil;
@@ -51,24 +50,16 @@
     __weak SPInputView *host = self;
     [self.window.rootViewController setNeedsUpdateOfHomeIndicatorAutoHidden];
     [self.window.rootViewController setNeedsUpdateOfScreenEdgesDeferringSystemGestures];
-    if ([NSUserDefaults.standardUserDefaults boolForKey:@"APBThermalBadge"]) {
-        _apbHeat = [[UILabel alloc] initWithFrame:CGRectMake(51,10,62,24)];
-        _apbHeat.layer.cornerRadius = 8; _apbHeat.clipsToBounds = YES;
-        _apbHeat.textAlignment = NSTextAlignmentCenter;
-        _apbHeat.font = [UIFont boldSystemFontOfSize:12];
-        _apbHeat.backgroundColor = [UIColor colorWithWhite:0 alpha:.75];
-        [_apbButton addSubview:_apbHeat];
-        __weak UILabel *badge = _apbHeat;
-        void (^update)(NSNotification *) = ^(NSNotification *note) {
-            NSInteger index = MIN(3,MAX(0,NSProcessInfo.processInfo.thermalState));
-            badge.text = @[@"Normal",@"Warm",@"Hot",@"Critical"][index];
-            badge.textColor = @[UIColor.systemGreenColor, UIColor.systemYellowColor,
-                                UIColor.systemOrangeColor, UIColor.systemRedColor][index];
-        };
-        update(nil);
-        _apbHeatObserver = [NSNotificationCenter.defaultCenter addObserverForName:NSProcessInfoThermalStateDidChangeNotification
-            object:nil queue:NSOperationQueue.mainQueue usingBlock:update];
-    }
+    _apbHeat = [[UILabel alloc] initWithFrame:CGRectMake(50,10,112,24)];
+    _apbHeat.layer.cornerRadius = 8; _apbHeat.clipsToBounds = YES;
+    _apbHeat.textAlignment = NSTextAlignmentCenter;
+    _apbHeat.font = [UIFont boldSystemFontOfSize:12];
+    _apbHeat.backgroundColor = [UIColor colorWithWhite:0 alpha:.75];
+    [_apbButton addSubview:_apbHeat];
+    [_apbPad showStatsOn:_apbHeat qualityStep:^(BOOL up) {
+        if (up) sp_kb_press(0x5A, @"\uF717", NO);
+        else sp_kb_press(0x71, @"\uF712", NO);
+    }];
     _apbPad.trackpadChanged = ^(BOOL active) {
         SPInputView *view = host;
         if (!view) return;

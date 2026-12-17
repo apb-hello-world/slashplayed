@@ -370,14 +370,88 @@ static void PairTap(UIControl *lb,UIControl *rb) {
     [lb sendActionsForControlEvents:UIControlEventTouchUpInside];
     [rb sendActionsForControlEvents:UIControlEventTouchUpInside];
 }
+static void TestBudget(void) {
+    APBBudget b = {.high=60,.low=40,.ceiling=65,.floor=40,.fps=60,.quality=65};
+    for (int i=0;i<9;i++) APBStep(&b,NSProcessInfoThermalStateFair,60,YES,YES);
+    assert(b.fps==60 && b.quality==65);
+    for (int i=0;i<41;i++) APBStep(&b,NSProcessInfoThermalStateFair,60,YES,YES);
+    assert(b.fps==60 && b.quality==40);
+    for (int i=0;i<30;i++) APBStep(&b,NSProcessInfoThermalStateSerious,60,YES,YES);
+    assert(b.fps==40 && b.quality==40);
+    for (int i=0;i<60;i++) APBStep(&b,NSProcessInfoThermalStateNominal,b.fps,YES,YES);
+    assert(b.fps==60 && b.quality==40);
+    for (int i=0;i<15;i++) APBStep(&b,NSProcessInfoThermalStateNominal,60,YES,YES);
+    assert(b.quality==45);
+    APBStep(&b,NSProcessInfoThermalStateCritical,60,YES,YES);
+    assert(b.fps==20 && b.quality==40);
+    APBStep(&b,NSProcessInfoThermalStateNominal,60,NO,YES);
+    assert(b.fps==60 && b.quality==65);
+    for (int i=0;i<6;i++) APBStep(&b,NSProcessInfoThermalStateNominal,42,YES,YES);
+    assert(b.quality==60 && b.fps==60);
+    for (int i=0;i<10;i++) APBStep(&b,NSProcessInfoThermalStateFair,60,YES,NO);
+    assert(b.quality==60 && b.fps==55);
+    assert(APBNextScale(65,40,45)==60 && APBNextScale(45,40,65)==50);
+    assert(!APBNextScale(40,40,35) && !APBNextScale(60,40,60));
+    APBExchange exchange = {.expected=60,.serial=8,.sent=11};
+    APBAcknowledge(&exchange,12,YES,8,60); assert(exchange.expected==60);
+    APBAcknowledge(&exchange,12,YES,9,60); assert(!exchange.expected && !exchange.failed);
+    exchange.expected=55;
+    APBAcknowledge(&exchange,13,NO,10,55); assert(exchange.failed);
+    puts("APB_BUDGET_PASS: quality first, floors, thermal emergency, sustained misses, recovery and no add-on.");
+}
+static void TestAPB6(UIView *host, AKPreviewGamepad *manager) {
+    TestBudget();
+    AKFixtureHostView *keyed=(id)host;
+    keyed.recordsKeys=YES;
+    AKFixtureTouch *touch=[AKFixtureTouch new];
+    GCExtendedGamepad *pad=manager.created.controller.extendedGamepad;
+    for (int i=0;i<2;i++) {
+        UIControl *stick=(id)Find(host,i ? @"tolkara.gamepad.rightStick" : @"tolkara.gamepad.leftStick");
+        GCControllerButtonInput *native=i ? pad.rightThumbstickButton : pad.leftThumbstickButton;
+        CGPoint center=CGPointMake(CGRectGetMidX(stick.bounds),CGRectGetMidY(stick.bounds));
+        touch.point=center;
+        [stick beginTrackingWithTouch:touch withEvent:nil];
+        touch.point=CGPointZero;
+        [stick continueTrackingWithTouch:touch withEvent:nil];
+        [stick endTrackingWithTouch:touch withEvent:nil];
+        touch.point=center;
+        [stick beginTrackingWithTouch:touch withEvent:nil];
+        assert(!keyed.keys.count);
+        [stick endTrackingWithTouch:touch withEvent:nil];
+        [stick beginTrackingWithTouch:touch withEvent:nil]; Drain();
+        if (native) assert(native.pressed);
+        else assert(keyed.keys.count==1 && [keyed.keys[0] hasPrefix:i ? @"107'" : @"105'"] && [keyed.keys[0] hasSuffix:@"down"]);
+        if (!i) [stick endTrackingWithTouch:touch withEvent:nil];
+        else [stick cancelTrackingWithEvent:nil];
+        Drain();
+        if (native) assert(!native.pressed);
+        else assert(keyed.keys.count==2 && [keyed.keys[1] hasSuffix:@"up"]);
+        [keyed.keys removeAllObjects];
+    }
+    keyed.recordsKeys=NO;
+    [manager showMenuFromButton:(id)Find(host,@"apb.settings")];
+    TapPad((id)Find(host,@"apb.performance"));
+    UIView *sheet=Find(host,@"apb.performancePanel"); assert(sheet);
+    UIControl *lower=(id)Find(host,@"apb.limit.0.0");
+    TapPad(lower);
+    assert([NSUserDefaults.standardUserDefaults integerForKey:@"APBperformanceMaxFPS"]==55);
+    TapPad((id)Find(host,@"apb.limit.0.1"));
+    TapPad((id)[sheet viewWithTag:42]);
+    assert(!Find(host,@"apb.performancePanel"));
+    [manager showMenuFromButton:(id)Find(host,@"apb.settings")];
+    TapPad((id)Find(host,@"apb.controller"));
+    UIButton *left=(id)Find(host,@"apb.l3");
+    if (!pad.leftThumbstickButton) {
+        assert([left.currentTitle containsString:@"F13"]);
+        TapPad(left);
+        assert([left.currentTitle containsString:@"F14"]);
+        [NSUserDefaults.standardUserDefaults removeObjectForKey:@"APBL3"];
+    }
+    TapPad((id)Find(host,@"apb.stickDone"));
+    assert(!Find(host,@"apb.l3"));
+    puts("APB6_PASS: both stick clicks, motion rejection, hold, cancel and performance controls.");
+}
 static void TestAPB5(UIView *host, AKPreviewGamepad *manager) {
-    assert(APBFrameLimit(@"off",YES,NSProcessInfoThermalStateCritical)==0);
-    assert(APBFrameLimit(@"performance",YES,NSProcessInfoThermalStateNominal)==60);
-    assert(APBFrameLimit(@"performance",YES,NSProcessInfoThermalStateFair)==40);
-    assert(APBFrameLimit(@"balanced",YES,NSProcessInfoThermalStateSerious)==30);
-    assert(APBFrameLimit(@"battery",YES,NSProcessInfoThermalStateCritical)==20);
-    assert(APBFrameLimit(@"battery",YES,NSProcessInfoThermalStateFair)==30);
-    assert(APBFrameLimit(@"balanced",NO,NSProcessInfoThermalStateCritical)==40);
     GCExtendedGamepad *pad=manager.created.controller.extendedGamepad;
     UIControl *lb=Button(host,GCInputLeftShoulder), *rb=Button(host,GCInputRightShoulder);
     PairTap(lb,rb); Drain();
@@ -435,6 +509,7 @@ static void TestNativeInput(UIView *host, AKPreviewGamepad *manager) {
     GCExtendedGamepad *pad=manager.created.controller.extendedGamepad;
     assert(pad && manager.visible);
     [host layoutIfNeeded];
+    TestAPB6(host,manager);
     TestAPB5(host,manager);
     TestAim(host,manager);
     TestSticky(host,manager);
@@ -825,6 +900,8 @@ static void TestLifecycle(UIView *host) {
     if (test || [NSProcessInfo.processInfo.arguments containsObject:@"--self-test-input"]) {
         [NSUserDefaults.standardUserDefaults removeObjectForKey:@"WolkaraForeverTouchLayoutV1"];
         [NSUserDefaults.standardUserDefaults removeObjectForKey:@"APBCompactPad"];
+        [NSUserDefaults.standardUserDefaults setObject:@"performance" forKey:@"APBProfile"];
+        [NSUserDefaults.standardUserDefaults removeObjectForKey:@"APBperformanceMaxFPS"];
     }
     if (test) { TestLifecycle(self.window.rootViewController.view); fflush(stdout); exit(0); }
     // A plain launch is for looking at the fixture. Without --stay it closes itself

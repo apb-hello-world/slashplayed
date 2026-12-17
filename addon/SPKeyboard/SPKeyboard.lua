@@ -127,9 +127,18 @@ end
 
 -- Every frame: asking for the focus is cheap, and the keyboard should follow it at once. The strip
 -- changes only when the message does.
+local status, nextScan = nil, 0
 strip:SetScript("OnUpdate", function()
     layout()
     local ok, msg = pcall(scan)
+    if ok and SlashplayedControlsStatus then
+        local now = GetTime()
+        if now >= nextScan then
+            nextScan = now + .20
+            status = SlashplayedControlsStatus()
+        end
+        if status then msg = msg .. string.rep(string.char(0), 11 - #msg) .. status end
+    end
     if ok and msg ~= message then
         message = msg
         seq = (seq + 1) % 256

@@ -122,6 +122,37 @@ if focusMode then
     expected = { { 250, 200, 100, 10 } }
 end
 
+if arg[4] == "controls" then
+    function Frame:EnableKeyboard() end
+    function Frame:SetPropagateKeyboardInput(value) assert(value) end
+    local vars = { renderScale = .65, DynamicRenderScale = 1, DynamicRenderScaleMin = .40 }
+    local combat, bound, modifier, denied = false, false, false, false
+    function InCombatLockdown() return combat end
+    function GetBindingAction(key) return bound and key=="F20" and "OTHER" or "" end
+    function IsModifierKeyDown() return modifier end
+    function GetCVar(key) return tostring(vars[key]) end
+    function SetCVar(key, value)
+        assert(key == "renderScale")
+        if not denied then vars[key] = value end
+    end
+    function GetTime() return 1 end
+    dofile("../SlashplayedControls/Core.lua")
+    local key = frames[#frames].scripts.OnKeyDown
+    local function check(scale, ready, serial)
+        assert(SlashplayedControlsStatus() == string.char(65,54,scale,40,ready,1,serial))
+    end
+    check(65,1,0)
+    key(nil,"F15"); check(60,1,1)
+    denied=true; key(nil,"F15"); check(60,1,1); denied=false
+    bound=true; key(nil,"F15"); check(60,0,1); bound=false
+    combat=true; key(nil,"F20"); check(60,0,1); combat=false
+    modifier=true; key(nil,"F20"); check(60,0,1); modifier=false
+    focus=editBox; key(nil,"F20"); check(60,0,1); focus=nil
+    key(nil,"F20"); check(65,1,2)
+    for _=1,7 do key(nil,"F15") end
+    check(40,1,7)
+end
+
 dofile(arg[1])
 local strip
 for _, f in ipairs(frames) do

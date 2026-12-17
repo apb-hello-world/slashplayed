@@ -1,4 +1,5 @@
 #import "TouchGamepad.h"
+#include "Performance.inc"
 #import "TouchGamepadLayout.h"
 #import "AKHostLocalization.h"
 #import "TouchHaptics.h"
@@ -149,10 +150,18 @@ static NSString *AKShoulderMode(NSString *key) {
 @interface AKGamepadStick : UIControl
 @property(nonatomic, copy) NSString *element;
 @property(nonatomic, readonly) CGPoint position;
+@property(nonatomic, copy) void (^click)(BOOL);
+@property(nonatomic) NSInteger fallbackKey;
+@property(nonatomic) BOOL nativeClick;
 - (void)updatePosition:(CGPoint)position;
 - (void)reset;
 @end
-@implementation AKGamepadStick { UIView *_knob; }
+@implementation AKGamepadStick {
+    UIView *_knob;
+    NSTimeInterval _start, _firstEnd;
+    CGPoint _origin;
+    BOOL _tapCandidate, _clickDown;
+}
 - (instancetype)initWithFrame:(CGRect)frame {
     if ((self = [super initWithFrame:frame])) {
         self.exclusiveTouch = NO;
@@ -179,15 +188,46 @@ static NSString *AKShoulderMode(NSString *key) {
     if (CGPointEqualToPoint(_position,position)) return;
     _position = position; [self setNeedsLayout]; [self sendActionsForControlEvents:UIControlEventValueChanged];
 }
+// Two short, centered touches. A held second touch keeps the button
+// down and can still steer. Ordinary movement never waits for a timer.
 - (BOOL)beginTrackingWithTouch:(UITouch *)touch withEvent:(UIEvent *)event {
-    (void)event; [self updatePosition:AKTouchGamepadStickPosition([touch locationInView:self],self.bounds.size)]; return YES;
+    _origin = [touch locationInView:self];
+    _start = NSProcessInfo.processInfo.systemUptime;
+    _tapCandidate = _click && hypot(_origin.x-CGRectGetMidX(self.bounds),
+                                   _origin.y-CGRectGetMidY(self.bounds)) <= self.bounds.size.width*.15;
+    if (_tapCandidate && _firstEnd && _start-_firstEnd <= .32) {
+        _tapCandidate = NO;
+        _clickDown = YES;
+        _knob.backgroundColor = UIColor.systemBlueColor;
+        _click(YES);
+    }
+    _firstEnd = 0;
+    [self updatePosition:(_tapCandidate || _clickDown) ? CGPointZero : AKTouchGamepadStickPosition(_origin,self.bounds.size)];
+    return YES;
 }
 - (BOOL)continueTrackingWithTouch:(UITouch *)touch withEvent:(UIEvent *)event {
-    (void)event; [self updatePosition:AKTouchGamepadStickPosition([touch locationInView:self],self.bounds.size)]; return YES;
+    CGPoint point = [touch locationInView:self];
+    if (hypot(point.x-_origin.x,point.y-_origin.y)>7) _tapCandidate = NO;
+    if (!_tapCandidate) [self updatePosition:AKTouchGamepadStickPosition(point,self.bounds.size)];
+    return YES;
 }
-- (void)endTrackingWithTouch:(UITouch *)touch withEvent:(UIEvent *)event { (void)touch; (void)event; [self reset]; }
-- (void)cancelTrackingWithEvent:(UIEvent *)event { (void)event; [self reset]; }
-- (void)reset { [self updatePosition:CGPointZero]; }
+- (void)endTrackingWithTouch:(UITouch *)touch withEvent:(UIEvent *)event {
+    NSTimeInterval now = NSProcessInfo.processInfo.systemUptime;
+    BOOL first = _tapCandidate && now-_start < .24;
+    [self reset];
+    if (first) _firstEnd = now;
+}
+- (void)cancelTrackingWithEvent:(UIEvent *)event { [self reset]; }
+- (void)reset {
+    _tapCandidate = NO;
+    _firstEnd = 0;
+    if (_clickDown) {
+        _clickDown = NO;
+        _knob.backgroundColor = [UIColor colorWithWhite:0.8 alpha:0.55];
+        if (_click) _click(NO);
+    }
+    [self updatePosition:CGPointZero];
+}
 @end
 
 // Lightweight tracking without a system slider's animated thumb.
@@ -701,6 +741,8 @@ static const CGFloat AKJumpReachOuter = 146, AKJumpReachInner = 50, AKJumpReachA
 @end
 
 @implementation AKTouchGamepad {
+    APBPerformance *_performance;
+    NSTimer *_performanceClock;
     AKTrackpad *_trackpad;
     AKGamepadButton *_lb, *_rb;
     BOOL _pairEnabled, _paired, _unlocking, _candidate;
@@ -727,6 +769,12 @@ static const CGFloat AKJumpReachOuter = 146, AKJumpReachInner = 50, AKJumpReachA
         _overlay.layer.zPosition = 2; // Above the game Metal layer.
         [host addSubview:_overlay];
         __weak AKTouchGamepad *weakSelf = self;
+        _performance = [APBPerformance new];
+        _performanceClock = [NSTimer scheduledTimerWithTimeInterval:1 repeats:YES block:^(NSTimer *timer) {
+            AKTouchGamepad *pad = weakSelf;
+            if (!pad) { [timer invalidate]; return; }
+            [pad->_performance sample:!pad.keyboardVisible && [pad hostIsActive]];
+        }];
         NSMutableArray *modifiers = [NSMutableArray new];
         NSDictionary *keys = @{@"LT":GCInputLeftTrigger, @"RT":GCInputRightTrigger,
                                @"LB":GCInputLeftShoulder, @"RB":GCInputRightShoulder};
@@ -758,6 +806,8 @@ static const CGFloat AKJumpReachOuter = 146, AKJumpReachInner = 50, AKJumpReachA
         };
         for (AKGamepadButton *button in _overlay.buttons.allValues)
             [button addTarget:self action:@selector(buttonChanged:) forControlEvents:UIControlEventValueChanged];
+        _overlay.leftStick.click = ^(BOOL down) { [weakSelf stickClick:YES down:down]; };
+        _overlay.rightStick.click = ^(BOOL down) { [weakSelf stickClick:NO down:down]; };
         [_overlay.leftStick addTarget:self action:@selector(stickChanged:) forControlEvents:UIControlEventValueChanged];
         [_overlay.rightStick addTarget:self action:@selector(stickChanged:) forControlEvents:UIControlEventValueChanged];
         _active = UIApplication.sharedApplication.applicationState == UIApplicationStateActive;
@@ -995,6 +1045,27 @@ static const CGFloat AKJumpReachOuter = 146, AKJumpReachInner = 50, AKJumpReachA
     if (button == _aimOwner && !button.pressed) [self finishAim];
     if (button.sector >= 0) [self actionChanged:button];
 }
+- (void)stickClick:(BOOL)left down:(BOOL)down {
+    AKGamepadStick *stick = left ? _overlay.leftStick : _overlay.rightStick;
+    if (down) {
+        if (!_visible || _overlay.configuring || _trackpad) return;
+        GCExtendedGamepad *pad = _virtualController.controller.extendedGamepad;
+        stick.nativeClick = (left ? pad.leftThumbstickButton : pad.rightThumbstickButton) != nil;
+        NSNumber *choice = [NSUserDefaults.standardUserDefaults objectForKey:left ? @"APBL3" : @"APBR3"];
+        stick.fallbackKey = choice ? choice.integerValue : (left ? 13 : 14);
+        if (stick.nativeClick || stick.fallbackKey) [_haptics buttonPressed];
+    }
+    if (stick.nativeClick) {
+        [_virtualController setValue:down ? 1 : 0 forButtonElement:left ? GCInputLeftThumbstickButton : GCInputRightThumbstickButton];
+    } else if (stick.fallbackKey > 0 && stick.fallbackKey <= 14 &&
+               [_host respondsToSelector:@selector(touchKey:characters:pressed:)]) {
+        static const unsigned short keys[] = {0,0x7a,0x78,0x63,0x76,0x60,0x61,0x62,0x64,0x65,0x6d,0x67,0x6f,0x69,0x6b};
+        unichar character = 0xF703 + stick.fallbackKey;
+        [(id<AKTouchControlsDelegate>)_host touchKey:keys[stick.fallbackKey]
+            characters:[NSString stringWithCharacters:&character length:1] pressed:down];
+    }
+    if (!down) { stick.nativeClick = NO; stick.fallbackKey = 0; }
+}
 - (void)stickChanged:(AKGamepadStick *)stick {
     if (_trackpad || (_aimOwner && stick == _overlay.rightStick)) return;
     if (_visible && !_overlay.configuring) {
@@ -1096,14 +1167,73 @@ static const CGFloat AKJumpReachOuter = 146, AKJumpReachInner = 50, AKJumpReachA
     [_host addSubview:_trackpad];
     if (self.trackpadChanged) self.trackpadChanged(YES);
 }
+- (void)showStatsOn:(UILabel *)badge qualityStep:(void (^)(BOOL))step {
+    _performance.badge = badge;
+    _performance.qualityStep = step;
+    [_performance render];
+}
+- (void)cycleStickKey:(UIButton *)sender {
+    BOOL left = sender.tag == 20;
+    NSString *key = left ? @"APBL3" : @"APBR3";
+    NSUserDefaults *d = NSUserDefaults.standardUserDefaults;
+    NSNumber *saved = [d objectForKey:key];
+    int current = saved ? saved.intValue : (left ? 13 : 14);
+    [d setInteger:(current+1)%15 forKey:key];
+    [self updateStickKey:sender];
+}
+- (void)updateStickKey:(UIButton *)button {
+    BOOL left = button.tag == 20;
+    NSNumber *saved = [NSUserDefaults.standardUserDefaults objectForKey:left ? @"APBL3" : @"APBR3"];
+    int key = saved ? saved.intValue : (left ? 13 : 14);
+    GCExtendedGamepad *pad = _virtualController.controller.extendedGamepad;
+    BOOL native = (left ? pad.leftThumbstickButton : pad.rightThumbstickButton) != nil;
+    NSString *binding = native ? @"Native" : key ? [NSString stringWithFormat:@"F%d",key] : @"Off";
+    [button setTitle:[NSString stringWithFormat:@"%@  ·  %@",left ? @"L3" : @"R3",binding] forState:0];
+    button.enabled = !native;
+}
+- (void)showStickSettings {
+    UIView *panel = [[UIView alloc] initWithFrame:CGRectMake(0,0,MIN(430,_host.bounds.size.width-30),212)];
+    panel.center = CGPointMake(CGRectGetMidX(_host.bounds),CGRectGetMidY(_host.bounds));
+    panel.backgroundColor = [UIColor colorWithRed:.06 green:.08 blue:.13 alpha:.98];
+    panel.layer.cornerRadius = 16;
+    [_apbPopup addSubview:panel];
+    CGFloat width = panel.bounds.size.width;
+    UILabel *help = [[UILabel alloc] initWithFrame:CGRectMake(10,6,width-20,82)];
+    help.text = @"Double-tap a stick center. Hold the second tap to hold the click. Tap below to cycle fallback keys, then bind them in WoW.";
+    help.numberOfLines = 4;
+    help.font = [UIFont systemFontOfSize:15];
+    help.textAlignment = NSTextAlignmentCenter;
+    help.textColor = UIColor.whiteColor;
+    [panel addSubview:help];
+    for (int i=0;i<3;i++) {
+        UIButton *b = [UIButton buttonWithType:UIButtonTypeCustom];
+        b.tag = 20+i;
+        b.layer.cornerRadius = 10;
+        b.backgroundColor = i==2 ? UIColor.systemBlueColor : [UIColor colorWithWhite:.22 alpha:1];
+        b.frame = i==2 ? CGRectMake(12,151,width-24,48) :
+                          CGRectMake(12+i*(width-16)/2,93,(width-32)/2,48);
+        b.accessibilityIdentifier = @[@"apb.l3",@"apb.r3",@"apb.stickDone"][i];
+        [b setTitle:@"Done" forState:0];
+        if (i!=2) [self updateStickKey:b];
+        [b addTarget:self action:i==2 ? @selector(dismissPadMenu) : @selector(cycleStickKey:)
+            forControlEvents:UIControlEventTouchUpInside];
+        [panel addSubview:b];
+    }
+}
 - (void)padChoice:(UIButton *)sender {
+    if (sender.tag == 14 || sender.tag == 15) {
+        for (UIView *child in _apbPopup.subviews) if (child.tag >= 10) [child removeFromSuperview];
+        if (sender.tag == 14) [_performance showIn:_apbPopup owner:self done:@selector(dismissPadMenu)];
+        else [self showStickSettings];
+        return;
+    }
     [self dismissPadMenu];
-    if (sender.tag == 0) {
+    if (sender.tag == 10) {
         self.enabled = !self.enabled;
         [NSUserDefaults.standardUserDefaults setBool:!self.enabled forKey:@"APBPadOff"];
-    } else if (sender.tag == 1) {
+    } else if (sender.tag == 11) {
         if (self.visible) [self toggleSettings];
-    } else if (sender.tag == 3) {
+    } else if (sender.tag == 13) {
         if (_trackpad) [self closeTrackpad]; else [self openTrackpad];
     } else if (self.chatRequested) {
         [self closeTrackpad];
@@ -1127,15 +1257,16 @@ static const CGFloat AKJumpReachOuter = 146, AKJumpReachInner = 50, AKJumpReachA
     [outside addTarget:self action:@selector(dismissPadMenu) forControlEvents:UIControlEventTouchUpInside];
     [_host addSubview:_apbPopup];
     NSArray *titles = @[self.enabled ? @"Disable Touch Controls" : @"Enable Touch Controls",
-                        @"Customize Layout", @"Chat", _trackpad ? @"Return to Gamepad" : @"Trackpad"];
+                        @"Customize Layout", @"Chat", _trackpad ? @"Return to Gamepad" : @"Trackpad", @"Performance & Thermals", @"Controller Settings"];
+    CGFloat buttonHeight = MIN(48,(_host.bounds.size.height-CGRectGetMaxY(button.frame)-6)/titles.count);
     for (NSUInteger i = 0; i < titles.count; i++) {
         UIButton *choice = [UIButton buttonWithType:UIButtonTypeCustom];
-        choice.frame = CGRectMake(CGRectGetMidX(_host.bounds)-120, CGRectGetMaxY(button.frame)+4+i*48, 240, 46);
+        choice.frame = CGRectMake(CGRectGetMidX(_host.bounds)-120, CGRectGetMaxY(button.frame)+4+i*buttonHeight, 240, buttonHeight-2);
         choice.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin | UIViewAutoresizingFlexibleRightMargin;
         choice.layer.cornerRadius = 10;
         choice.backgroundColor = [UIColor colorWithWhite:.12 alpha:.98];
-        choice.tag = i;
-        choice.accessibilityIdentifier = @[@"apb.toggle", @"apb.customize", @"apb.chat",@"apb.mouse"][i];
+        choice.tag = i+10;
+        choice.accessibilityIdentifier = @[@"apb.toggle", @"apb.customize", @"apb.chat",@"apb.mouse",@"apb.performance",@"apb.controller"][i];
         choice.enabled = (i != 1 && i != 3) || self.visible;
         [choice setTitle:titles[i] forState:UIControlStateNormal];
         [choice setTitleColor:UIColor.grayColor forState:UIControlStateDisabled];
@@ -1146,6 +1277,7 @@ static const CGFloat AKJumpReachOuter = 146, AKJumpReachInner = 50, AKJumpReachA
 
 - (void)toggleSettings { [self closeTrackpad]; [_overlay toggleSettings]; }
 - (void)invalidate {
+    [_performanceClock invalidate];
     [self dismissPadMenu];
     [_overlay finishConfiguration];
     _invalidated = YES;
@@ -1154,6 +1286,7 @@ static const CGFloat AKJumpReachOuter = 146, AKJumpReachInner = 50, AKJumpReachA
     [_overlay removeFromSuperview];
 }
 - (void)dealloc {
+    [_performanceClock invalidate];
     [NSNotificationCenter.defaultCenter removeObserver:self];
     [_virtualController disconnect];
 }

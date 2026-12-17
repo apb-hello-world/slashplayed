@@ -168,6 +168,7 @@ enum ClientAssembly {
     /// both platforms: the launcher decides. bundle-resources.sh bundles them in Resources/addons/.
     static let addonFiles = ["SPMovie/SPMovie.toc", "SPMovie/SPMovie.lua", "SPHover/SPHover.toc", "SPHover/SPHover.lua",
                              "SPKeyboard/SPKeyboard.toc", "SPKeyboard/SPKeyboard.lua",
+                             "SlashplayedControls/SlashplayedControls.toc", "SlashplayedControls/Core.lua",
                              "WolkaraRoue/Actions.lua",
                              "WolkaraRoue/Bags.lua",
                              "WolkaraRoue/Bindings.lua",

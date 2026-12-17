@@ -20,19 +20,26 @@ On the full gamepad, tap LB and RB together twice. Start each pair within 180 ms
 
 During Forever, Slashplayed asks iOS to defer edge gestures and leaves the home indicator available. iOS handles the final gesture decision.
 
-## Thermal management in APB.5
+## Performance and thermals in APB.6
 
-The iPhone launcher starts on **Use my settings**. Choose a profile under Settings → Thermal management · Forever, then launch Forever. These are targets. Actual frame rates depend on the game and display.
+Open **Settings → Performance & thermals · Forever** on the iPhone. Each profile remembers its own limits. Start with Performance, Intelligent mode on, and Show FPS and thermal status on. To let Slashplayed change graphics while playing, enable **Live quality control** before launching the game. This experimental feature ships separately from WolkaraRoue and is off by default.
 
-| Profile | FPS target | Slashplayed scale | WoW render scale |
+| Profile | Preferred FPS | Display | WoW render scale |
 | --- | ---: | ---: | ---: |
-| Performance | 60 | 2× | 65% |
-| Balanced | 40 | 2× | 50% |
-| Battery saver | 30 | 1× | 80% |
+| Performance | 40–60 | 2× | 40–65% |
+| Balanced | 40 | 2× | 40–50% |
+| Battery saver | 30 | 1× | 40–80% |
 
-Balanced keeps the UI at 2× while reducing world rendering cost. Battery saver can make text less sharp. The display override lasts for the game process. Explicit developer SP_SCALE overrides win. APB saves the original useMaxFPS, maxFPS and renderScale lines before the first profile and reapplies the selected profile at each launch. Choose Use my settings and start Forever to restore them. Changes to these three values made while a profile is active can be overwritten. Reset Game Settings clears the saved graphics backup.
+Tap the gamepad icon → **Performance & Thermals** during play. The panel shows the rate of Metal presentation requests, iOS thermal state, requested FPS cap and, when connected, WoW’s reported render scale ceiling. Blizzard can internally render below that ceiling. The display does not report the exact internal pixel count. When **Use my settings** is selected the panel only monitors performance.
 
-**Adapt frame rate to heat** defaults on for active profiles. It requests slower Metal presentation as iOS reports Warm (40), Hot (30) and Critical (20), always capped by the profile. Explicit future presentation timestamps remain under game control. **Show thermal status in game** adds the iOS state beside the gamepad icon, even with profiles off. The display scale and graphics settings change only at launch. Apple’s screen dimming and thermal protections stay in effect.
+- The overlay switch, native FPS limiter and intelligent controller respond immediately. Limits persist in the selected profile. WoW’s launch FPS ceiling still applies. Restart Forever to raise it, change display scale, install or remove the add-on, or fully synchronize dynamic resolution and its minimum.
+- Intelligent mode requests WoW’s built-in target FPS and dynamic render scale at launch. With live quality connected, sustained warmth, high heat or missed frame targets first lower the 3D ceiling in five-point steps. Once quality reaches the floor or live changes are unavailable, the native limiter steps down by 5 FPS toward the preferred floor. Critical heat overrides it with a 20 FPS target. Sustained cool, steady performance restores FPS first, then quality. Actual FPS can be lower. iOS thermal protections remain active.
+- **Live quality control** installs Slashplayed Controls. Leave **F15** (decrease) and **F20** (increase) free in WoW and other add-ons. After login, both SPKeyboard and Slashplayed Controls must be enabled. SPKeyboard reports status using its existing checksummed strip. The shim requests one step at a time using these function keys. Combat, keyboard focus, held keyboard modifiers or detected key bindings pause requests. An unconfirmed step disables further requests until relaunch. If the panel reports a missing add-on, check both add-ons and the launcher setting. Keep live control off if these keys have another use. This feature needs in-world testing on each client build.
+- Use **Use my settings** and relaunch to restore saved graphics values. APB manages useMaxFPS, maxFPS, renderScale, useTargetFPS, targetFPS, DynamicRenderScaleMin and DynamicRenderScale. Changes made to those values while managed can be overwritten. Existing APB.5 backups are extended. Reset Game Settings discards the backup. The display override lasts for the game process and respects an explicit developer SP_SCALE.
+
+## Clicking a thumbstick
+
+Double-tap near the center of either stick. Hold the second tap to keep the click down while steering. A moving first touch is ignored for click recognition. Open **Controller Settings** from the gamepad menu to see Native or tap a fallback to cycle keys. The launcher also offers **Touch Controls · Forever → Thumbstick double-tap**. The iPhone Duo simulator exposes neither optional stick button. The default fallbacks are F13 for L3 and F14 for R3. Bind them to actions in WoW, choose other unused keys, or choose Off. APB never assigns an action or replaces your WoW bindings.
 
 ## Joystick targeting in APB.4
 

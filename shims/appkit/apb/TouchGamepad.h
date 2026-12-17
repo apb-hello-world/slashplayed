@@ -17,6 +17,7 @@ CGPoint AKTouchGamepadStickPosition(CGPoint point, CGSize size);
 @property(nonatomic, copy, nullable) void (^mouseMotion)(CGPoint delta);
 @property(nonatomic, copy, nullable) void (^mouseButton)(NSInteger button, BOOL down);
 @property(nonatomic, copy, nullable) void (^trackpadChanged)(BOOL active);
+- (void)showStatsOn:(UILabel *)badge qualityStep:(void (^)(BOOL up))step;
 - (void)showMenuFromButton:(UIButton *)button;
 - (void)refresh;
 - (void)toggleSettings;

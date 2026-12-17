@@ -844,7 +844,6 @@ static double sp_chord_window(void) {
     AKTouchGamepad *_apbPad;
     UIButton *_apbButton;
     UILabel *_apbHeat;
-    id _apbHeatObserver;
     NSUInteger _apbHeldMouse;
     BOOL _apbWasInside;
 #endif

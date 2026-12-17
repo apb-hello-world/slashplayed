@@ -25,6 +25,10 @@ int main(int argc, char **argv) {
         frames++;
         int k = sph_frame_from_blocks(rgb, frame);
         if (!k) continue;
+        if (argc > 3 && memcmp(frame + 16, (uint8_t[]){65,54,40,40,1,1,7}, 7) != 0) {
+            printf("FAIL: Slashplayed Controls status missing or damaged\n");
+            return 1;
+        }
         if (k != kind) {
             printf("FAIL: a frame of kind %c, expected %c\n", k, kind);
             return 1;

@@ -1,0 +1,4 @@
+## Interface: 16001
+## Title: Slashplayed Controls
+## Notes: Reports graphics limits to Slashplayed and accepts quality steps outside combat.
+Core.lua

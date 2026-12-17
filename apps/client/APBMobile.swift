@@ -25,8 +25,14 @@ private struct ShoulderMode: View {
 }
 
 struct APBControls: View {
+    @ViewBuilder private var stickKeys: some View {
+        Text("Off").tag(0)
+        ForEach(1...14, id: \.self) { key in Text("F\(key)").tag(key) }
+    }
     @AppStorage("APBManualGamepad") private var manual = false
     @AppStorage("APBNoPair") private var noPair = false
+    @AppStorage("APBL3") private var l3 = 13
+    @AppStorage("APBR3") private var r3 = 14
     @AppStorage("APBPadSpeed") private var speed = 1.0
     @AppStorage("APBCompactPad") private var compact = false
     @AppStorage("APBPadOff") private var off = false
@@ -46,6 +52,12 @@ struct APBControls: View {
                 DisclosureGroup("Trackpad speed · \(Int((speed * 100).rounded()))%") {
                     Slider(value: $speed, in: 0.5...3, step: 0.1)
                     Text("Open Trackpad from the controller icon. Hold Left or Right while sliding on the pad to drag.").font(.footnote)
+                }
+                DisclosureGroup("Thumbstick double-tap") {
+                    Picker("Left fallback", selection: $l3) { stickKeys }
+                    Picker("Right fallback", selection: $r3) { stickKeys }
+                    Text("Double-tap the center. Hold the second tap to hold the button. If native L3 or R3 is unavailable, bind the selected key to an action in WoW.")
+                        .font(.footnote)
                 }
                 Picker("Button layout", selection: $compact) {
                     Text("Full gamepad").tag(false)
@@ -85,39 +97,69 @@ struct APBControls: View {
 
 private struct APBPerformance: View {
     @AppStorage("APBProfile") private var profile = "off"
-    @AppStorage("APBAdaptive") private var adaptive = true
     @AppStorage("APBThermalBadge") private var badge = false
     @AppStorage("APBConfigError") private var problem = ""
+    @AppStorage("APBControlsError") private var addonError = ""
 
     var body: some View {
-        Section("Thermal management · Forever") {
+        Section("Performance & thermals · Forever") {
             Picker("Profile", selection: $profile) {
                 Text("Use my settings").tag("off")
-                Text("Performance · 60 FPS").tag("performance")
-                Text("Balanced · 40 FPS").tag("balanced")
-                Text("Battery saver · 30 FPS").tag("battery")
+                Text("Performance").tag("performance")
+                Text("Balanced").tag("balanced")
+                Text("Battery saver").tag("battery")
             }
             .pickerStyle(.menu)
             if let plan = APBLaunch.profiles[profile] {
-                Text("Overrides Display with \(plan.scale)× and sets WoW render scale to \(Int(plan.render * 100))%. Choose Use my settings to restore previous values at launch.")
-                    .font(.footnote)
-                Toggle("Adapt frame rate to heat", isOn: $adaptive)
-                Text("Limits presentation to 40 FPS when warm, 30 when hot and 20 when critical, never above the profile target.")
-                    .font(.footnote)
+                APBLimits(profile, plan).id(profile)
             }
-            Toggle("Show thermal status in game", isOn: $badge)
+            Toggle("Show FPS and thermal status", isOn: $badge)
             if !problem.isEmpty { Text(problem).foregroundStyle(.orange) }
+            if !addonError.isEmpty { Text(addonError).foregroundStyle(.orange) }
         }
     }
 }
 
+private struct APBLimits: View {
+    let scale: Int
+    @AppStorage private var high: Int
+    @AppStorage private var low: Int
+    @AppStorage private var ceiling: Int
+    @AppStorage private var floor: Int
+    @AppStorage("APBAdaptive") private var adaptive = true
+    @AppStorage("APBBridge") private var bridge = false
+
+    init(_ name: String, _ plan: APBLaunch.Plan) {
+        scale = plan.scale
+        let key = "APB" + name
+        _high = AppStorage(wrappedValue: plan.fps, key + "MaxFPS")
+        _low = AppStorage(wrappedValue: min(40,plan.fps), key + "MinFPS")
+        _ceiling = AppStorage(wrappedValue: Int(plan.render*100), key + "MaxScale")
+        _floor = AppStorage(wrappedValue: 40, key + "MinScale")
+    }
+
+    var body: some View {
+        Stepper("Maximum FPS · \(high)", value: $high, in: low...120, step: 5)
+        Stepper("Preferred floor · \(low) FPS", value: $low, in: 20...high, step: 5)
+        Stepper("Maximum render scale · \(ceiling)%", value: $ceiling, in: floor...100, step: 5)
+        Stepper("Minimum render scale · \(floor)%", value: $floor, in: 35...ceiling, step: 5)
+        Toggle("Intelligent mode", isOn: $adaptive)
+        Toggle("Live quality control · experimental", isOn: $bridge)
+        Text("Uses \(scale)× display scale. Intelligent mode asks WoW for dynamic resolution. Live quality control installs Slashplayed Controls and sends unbound F15/F20 to step render scale down or up outside combat. Leave both keys free. Critical heat can override the FPS floor.")
+            .font(.footnote)
+        Text("Changes apply at launch. Use my settings restores your previous graphics values.")
+            .font(.footnote)
+    }
+}
+
 enum APBLaunch {
-    static let profiles: [String: (fps: Int, scale: Int, render: Double)] = [
+    typealias Plan = (fps: Int, scale: Int, render: Double)
+    static let profiles: [String: Plan] = [
         "performance": (60, 2, 0.65), "balanced": (40, 2, 0.5), "battery": (30, 1, 0.8)
     ]
 
     // Preserve unrelated lines, including comments, and remember only the
-    // original lines for the three graphics settings managed by the profile.
+    // original lines for the graphics settings managed by the profile.
     static func apply(to url: URL, defaults: UserDefaults) throws {
         let exists = FileManager.default.fileExists(atPath: url.path)
         let original = exists ? try String(contentsOf: url, encoding: .utf8) : ""
@@ -141,22 +183,33 @@ enum APBLaunch {
         if !defaults.bool(forKey: "APBPadOff") && !defaults.bool(forKey: "APBManualGamepad") {
             replace("GamePadEnable", with: ["SET GamePadEnable \"1\""])
         }
-        let keys = ["useMaxFPS", "maxFPS", "renderScale"]
         let savedKey = "APBGraphicsBackup"
-        let saved = defaults.dictionary(forKey: savedKey) as? [String: [String]]
-        let profile = profiles[defaults.string(forKey: "APBProfile") ?? "off"]
+        var saved = defaults.dictionary(forKey: savedKey) as? [String: [String]] ?? [:]
+        let name = defaults.string(forKey: "APBProfile") ?? "off"
+        let profile = profiles[name]
+        let keys = ["useMaxFPS", "maxFPS", "renderScale", "useTargetFPS", "targetFPS",
+                    "DynamicRenderScaleMin", "DynamicRenderScale"]
         if let profile {
-            if saved == nil {
-                let backup = Dictionary(uniqueKeysWithValues: keys.map { key in
-                    (key, lines.filter { matches($0, key) })
-                })
-                defaults.set(backup, forKey: savedKey)
+            func value(_ suffix: String, _ fallback: Int, _ range: ClosedRange<Int>) -> Int {
+                let v = defaults.object(forKey: "APB" + name + suffix) as? Int ?? fallback
+                return min(range.upperBound,max(range.lowerBound,v))
             }
-            for (key, value) in zip(keys, ["1", String(profile.fps), String(profile.render)]) {
+            let fps = value("MaxFPS",profile.fps,20...120)
+            let quality = value("MaxScale",Int(profile.render*100),35...100)
+            let floor = value("MinScale",40,35...quality)
+            let adaptive = defaults.object(forKey: "APBAdaptive") as? Bool ?? true
+            // Extend an APB.5 backup without replacing its original values.
+            for key in keys where saved[key] == nil {
+                saved[key] = lines.filter { matches($0, key) }
+            }
+            defaults.set(saved, forKey: savedKey)
+            let values = ["1",String(fps),String(Double(quality)/100),adaptive ? "1" : "0",
+                          String(fps),String(Double(floor)/100),adaptive ? "1" : "0"]
+            for (key, value) in zip(keys,values) {
                 replace(key, with: ["SET \(key) \"\(value)\""])
             }
-        } else if let saved {
-            for key in keys { replace(key, with: saved[key] ?? []) }
+        } else {
+            for key in keys where saved[key] != nil { replace(key, with: saved[key]!) }
         }
         let updated = lines.joined()
         if updated != original {
@@ -181,11 +234,13 @@ enum APBMobile {
         return result
     }
 
-    static func sync(source: URL, root: URL, defaults: UserDefaults) throws {
+    static func sync(source: URL, root: URL, defaults: UserDefaults, controls: Bool = false) throws {
         let fm = FileManager.default
-        let dest = root.appendingPathComponent("WolkaraRoue")
-        let enabled = defaults.bool(forKey: "APBMobile")
-        let key = "APBMobileManifest"
+        let name = controls ? "SlashplayedControls" : "WolkaraRoue"
+        let dest = root.appendingPathComponent(name)
+        let enabled = controls ? (defaults.bool(forKey: "APBBridge") &&
+            APBLaunch.profiles[defaults.string(forKey: "APBProfile") ?? "off"] != nil) : defaults.bool(forKey: "APBMobile")
+        let key = controls ? "APBControlsManifest" : "APBMobileManifest"
         let exists = fm.fileExists(atPath: dest.path)
         if !exists { defaults.removeObject(forKey: key) }
         if !enabled && defaults.object(forKey: key) == nil { return }
@@ -202,7 +257,7 @@ enum APBMobile {
         }
         guard enabled else { return }
         let files = try manifest(source)
-        guard files["WolkaraRoue.toc"] != nil, files["Core.lua"] != nil else { throw CocoaError(.fileReadCorruptFile) }
+        guard files[name + ".toc"] != nil, files["Core.lua"] != nil else { throw CocoaError(.fileReadCorruptFile) }
         try fm.createDirectory(at: root, withIntermediateDirectories: true)
         let temp = root.appendingPathComponent(".apb-" + UUID().uuidString)
         defer { try? fm.removeItem(at: temp) }
@@ -222,6 +277,15 @@ public func syncMobile() {
         defaults.removeObject(forKey: "APBConfigError")
     } catch {
         defaults.set("Could not apply Forever settings. " + error.localizedDescription, forKey: "APBConfigError")
+    }
+    do {
+        try APBMobile.sync(source: Bundle.main.bundleURL.appendingPathComponent("addons/SlashplayedControls"),
+                           root: URL.documentsDirectory.appendingPathComponent("_forever_/Interface/AddOns"),
+                           defaults: defaults, controls: true)
+        defaults.removeObject(forKey: "APBControlsError")
+    } catch {
+        defaults.set("Slashplayed Controls could not be synchronized. " + error.localizedDescription,
+                     forKey: "APBControlsError")
     }
     do {
         try APBMobile.sync(source: Bundle.main.bundleURL.appendingPathComponent("addons/WolkaraRoue"),

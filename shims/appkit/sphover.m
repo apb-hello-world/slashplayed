@@ -111,6 +111,7 @@ static void sp_hover_frame(const uint8_t *rows, CGFloat height) {
     int n;
 #if !TARGET_OS_VISION
     if (kind == 'K') {
+        APBReadStrip(frame + 16, NSProcessInfo.processInfo.systemUptime);
         if (sph_feed(&sp_hover_focus_asm, frame, rects, &n) == SPH_MESSAGE)
             sp_keyboard_focus(YES, n ? CGRectMake(rects[0].x, rects[0].y, rects[0].w, rects[0].h) : CGRectNull);
         return;
@@ -175,30 +176,16 @@ static void sp_hover_capture(id<MTLCommandBuffer> cb, id drawable) {
     }];
 }
 
-#import "apb/Thermal.h"
-static _Atomic int apbFPS;
-static void apbWatchHeat(void) {
-#if !TARGET_OS_VISION
-    if (!getenv("SP_SYSTEM_FLAVOR") || strcmp(getenv("SP_SYSTEM_FLAVOR"), "_forever_")) return;
-    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
-    NSString *profile = [defaults stringForKey:@"APBProfile"];
-    if (!APBFrameLimit(profile, NO, NSProcessInfoThermalStateNominal)) return;
-    BOOL adaptive = ![defaults objectForKey:@"APBAdaptive"] || [defaults boolForKey:@"APBAdaptive"];
-    void (^update)(NSNotification *) = ^(NSNotification *note) {
-        apbFPS = (int)APBFrameLimit(profile, adaptive, NSProcessInfo.processInfo.thermalState);
-    };
-    update(nil);
-    if (adaptive) [NSNotificationCenter.defaultCenter addObserverForName:NSProcessInfoThermalStateDidChangeNotification
-        object:nil queue:nil usingBlock:update];
-#endif
-}
-
-// Pace only the game's layer. Leave other Metal surfaces and slower client requests alone.
+// Pace only the game's layer. Leave other Metal surfaces alone.
 static CFTimeInterval apbInterval(id drawable) {
-    int fps = apbFPS;
-    if (!fps || ![drawable respondsToSelector:@selector(layer)] ||
+#if !TARGET_OS_VISION
+    if (![drawable respondsToSelector:@selector(layer)] ||
         [(id<CAMetalDrawable>)drawable layer] != sp_hover_metal_layer) return 0;
-    return 1.0 / fps;
+    apbFrames++;
+    int fps = apbFPS;
+    if (fps) return 1.0 / fps;
+#endif
+    return 0;
 }
 static void (*sp_present_after_orig)(id, SEL, id, CFTimeInterval);
 static void (*sp_present_orig)(id, SEL, id);
@@ -252,7 +239,6 @@ static void sp_hover_attach(CALayer *layer) {
     id<MTLDevice> dev = [layer valueForKey:@"device"] ?: MTLCreateSystemDefaultDevice();
     id<MTLCommandBuffer> cb = [[dev newCommandQueue] commandBuffer];
     Class c = object_getClass(cb);
-    apbWatchHeat();
     sp_stats_hook_gpu(c);
     Method m;
     if ((m = class_getInstanceMethod(c, @selector(presentDrawable:))))
