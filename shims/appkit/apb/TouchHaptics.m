@@ -21,6 +21,7 @@
     [generator impactOccurredWithIntensity:limit ? 0.65 : 0.55];
     [generator prepare];
 }
+- (void)modifierChangedLocked:(BOOL)locked { if (_enabled) [self emitImpact:locked]; }
 - (void)buttonPressed { if (_enabled) [self emitImpact:NO]; }
 - (void)stickMoved:(CGPoint)position left:(BOOL)left {
     if (!_enabled) return;

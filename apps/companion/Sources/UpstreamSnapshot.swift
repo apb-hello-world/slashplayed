@@ -5,7 +5,7 @@ import Foundation
 struct UpstreamSnapshot: Codable, Equatable {
     static let base = "f2c095aca2926d84627e39a36ff72ebec9ad3968"
     static let version = "1.12.3"
-    static let display = version + "-apb.2"
+    static let display = version + "-apb.3"
     static let repository = "paulstraw/slashplayed"
     static let changes = URL(string: "https://github.com/\(repository)/compare/\(base)...main")!
 

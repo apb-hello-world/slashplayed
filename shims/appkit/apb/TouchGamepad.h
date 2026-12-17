@@ -13,6 +13,8 @@ CGPoint AKTouchGamepadStickPosition(CGPoint point, CGSize size);
 @property(nonatomic, readonly) BOOL visible;
 @property(nonatomic, readonly) BOOL configuring;
 @property(nonatomic, copy, nullable) void (^visibilityChanged)(BOOL visible);
+@property(nonatomic, copy, nullable) void (^chatRequested)(void);
+- (void)showMenuFromButton:(UIButton *)button;
 - (void)refresh;
 - (void)toggleSettings;
 - (void)invalidate;

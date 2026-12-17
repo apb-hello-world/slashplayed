@@ -8,6 +8,14 @@ struct APBControls: View {
     @AppStorage("APBMobile") private var mobile = false
     @AppStorage("APBMobileError") private var problem = ""
 
+    @AppStorage("APBStickyLT") private var stickyLT = true
+    @AppStorage("APBStickyRT") private var stickyRT = true
+    @AppStorage("APBStickyLB") private var stickyLB = false
+    @AppStorage("APBStickyRB") private var stickyRB = false
+    @AppStorage("APBStickyLock") private var stickyLock = true
+    @AppStorage("APBStickyRelease") private var stickyRelease = true
+    @AppStorage("APBStickyHaptics") private var stickyHaptics = true
+
     var body: some View {
         Section("Touch Controls · Forever") {
             Toggle("Automatic virtual gamepad", isOn: Binding(get: { !off }, set: { off = !$0 }))
@@ -15,6 +23,19 @@ struct APBControls: View {
                 Picker("Button layout", selection: $compact) {
                     Text("Full gamepad").tag(false)
                     Text("Sticks and jump only").tag(true)
+                }
+                if !compact {
+                    DisclosureGroup("Sticky triggers and bumpers") {
+                        Toggle("Sticky LT", isOn: $stickyLT)
+                        Toggle("Sticky RT", isOn: $stickyRT)
+                        Toggle("Sticky LB", isOn: $stickyLB)
+                        Toggle("Sticky RB", isOn: $stickyRB)
+                        Toggle("Double-tap to lock", isOn: $stickyLock)
+                        Toggle("Release after action", isOn: $stickyRelease)
+                        Toggle("Modifier haptics", isOn: $stickyHaptics)
+                        Text("Tap to arm, hold for normal input, or tap again to clear. Blue applies to the next face button or D-pad action. Amber stays locked. Changes apply at next game launch.")
+                            .font(.footnote)
+                    }
                 }
                 Text(compact ? "Hides the face buttons, D-pad and shoulders. Jump sends Space." :
                     "A, B, X, Y and both sticks use WoW’s gamepad bindings. Connect a controller to hide touch controls.")

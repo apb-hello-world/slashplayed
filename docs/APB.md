@@ -12,6 +12,17 @@ This personal fork adds a virtual gamepad, optional WolkaraRoue mobile interface
 
 Turning off the mobile UI takes effect on the next Forever start. APB manages only an unchanged copy it installed. If a different copy already exists, back it up and move it out of the AddOns folder before enabling the bundled one. Keep the WTF folder for character settings. Other game flavors and visionOS don't get the mobile controls.
 
+## Sticky triggers in APB.3
+
+Use Full gamepad. Tap RT, lift your thumb, then press X. RT turns blue and stays down until you release X. Tap LT and RT in sequence to use both together. Face buttons and D-pad directions consume the armed triggers when the last action lifts. Moving, looking around and targeting with LB or RB leave them armed.
+
+- Hold a trigger for at least 0.3 seconds or use it while touching an action for normal momentary input.
+- Double-tap within 0.32 seconds to lock a trigger across actions. An amber lock marks it. Tap a locked trigger once to clear it. To cancel a single blue tap, tap again after the double-tap window.
+- Open the controller menu to clear all modifiers. Typing, leaving the app or switching to a physical controller also clears them.
+- In the iPhone launcher, open Settings → Touch Controls · Forever → Sticky triggers and bumpers. LT and RT start sticky. LB and RB start momentary. Each has its own toggle. You can also disable locking, automatic release or modifier haptics. The in-game Haptics setting controls all feedback. Relaunch Forever after changing launcher settings.
+
+The touch layer sends controller inputs directly. WoW determines what each combination does. WolkaraRoue is optional.
+
 ## Updates and builds
 
 Both launchers use the public GitHub API without tokens. A daily check runs when active. A failed request keeps cached results and can retry after an hour. Settings → Upstream Updates shows the latest official release and the number of commits since the incorporated upstream SHA. Check Now bypasses the timer. No update installs automatically. The official Sparkle feed is disabled, and the upstream Release workflow is disabled on this fork.

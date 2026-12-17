@@ -65,11 +65,16 @@ static void TestHaptics(void) {
 @property GCController *controller;
 @property(copy) void (^reply)(NSError *);
 @property NSUInteger disconnects;
+@property NSMutableSet *held;
 - (void)finish:(NSError *)error;
 @end
 @implementation AKFixtureConnection
 - (void)connectWithReplyHandler:(void (^)(NSError *))reply { self.reply=reply; }
-- (void)disconnect { self.disconnects++; self.controller=nil; }
+- (void)setValue:(CGFloat)value forButtonElement:(NSString *)key {
+    if (!_held) _held = [NSMutableSet new];
+    if (value) [_held addObject:key]; else [_held removeObject:key];
+}
+- (void)disconnect { assert(!_held.count); self.disconnects++; self.controller=nil; }
 - (void)finish:(NSError *)error {
     if (!error) {
         AKFixtureController *controller=[AKFixtureController new]; controller.extendedGamepad=@YES;
@@ -197,8 +202,8 @@ static void TestPreferences(void) {
 // band below the ring. Above or beside the stick, and far below it, the touch is the game's.
 static void TestJumpReach(UIView *host, AKPreviewGamepad *manager) {
     [manager toggleSettings];
-    UISegmentedControl *sticksOnly=(id)Find(host,@"wolkaraforever.controls.sticksOnly");
-    sticksOnly.selectedSegmentIndex=1; [sticksOnly sendActionsForControlEvents:UIControlEventValueChanged];
+    UIButton *sticksOnly=(id)Find(host,@"wolkaraforever.controls.sticksOnly");
+    [sticksOnly sendActionsForControlEvents:UIControlEventTouchUpInside];
     [manager toggleSettings]; [host layoutIfNeeded];
     UIControl *jump=Button(host,GCInputButtonA);
     UIView *rightStick=Find(host,@"tolkara.gamepad.rightStick"), *ring=rightStick.superview;
@@ -240,23 +245,78 @@ static void TestJumpReach(UIView *host, AKPreviewGamepad *manager) {
 static void AssertLayoutSwitch(UIView *host, UIView *panel) {
     [host layoutIfNeeded];
     [panel layoutIfNeeded];
-    UISegmentedControl *control=(id)Find(panel,@"wolkaraforever.controls.sticksOnly");
-    CGRect rect=[control convertRect:control.bounds toView:host];
-    NSLog(@"APB picker %@ safe %@",NSStringFromCGRect(rect), NSStringFromCGRect(UIEdgeInsetsInsetRect(host.bounds,host.safeAreaInsets)));
-    assert(control && control.enabled && !control.hidden && control.numberOfSegments == 2);
-    assert(CGRectContainsRect(UIEdgeInsetsInsetRect(host.bounds,host.safeAreaInsets),rect));
-    assert(CGRectContainsRect(panel.bounds,[control convertRect:control.bounds toView:panel]));
-    for (int i=0; i<2; i++) {
-        CGPoint center=CGPointMake(CGRectGetMinX(rect)+rect.size.width*(0.25+0.5*i), CGRectGetMidY(rect));
+    for (NSString *name in @[@"wolkaraforever.controls.full", @"wolkaraforever.controls.sticksOnly"]) {
+        UIButton *control=(id)Find(panel,name);
+        CGRect rect=[control convertRect:control.bounds toView:host];
+        assert(control && control.enabled && !control.hidden && rect.size.height >= 44);
+        assert(CGRectContainsRect(UIEdgeInsetsInsetRect(host.bounds,host.safeAreaInsets),rect));
+        assert(CGRectContainsRect(panel.bounds,[control convertRect:control.bounds toView:panel]));
+        CGPoint center=CGPointMake(CGRectGetMidX(rect), CGRectGetMidY(rect));
         UIView *target=[host hitTest:center withEvent:nil];
         assert(target == control || [target isDescendantOfView:control]);
     }
 }
 
+static void TapPad(UIControl *button) {
+    assert(button);
+    [button sendActionsForControlEvents:UIControlEventTouchDown];
+    [button sendActionsForControlEvents:UIControlEventTouchUpInside];
+}
+static void TestSticky(UIView *host, AKPreviewGamepad *manager) {
+    GCExtendedGamepad *pad=manager.created.controller.extendedGamepad;
+    UIControl *lt=Button(host,GCInputLeftTrigger), *rt=Button(host,GCInputRightTrigger);
+    UIControl *x=Button(host,GCInputButtonX), *y=Button(host,GCInputButtonY);
+    TapPad(lt); TapPad(rt); Drain();
+    assert(pad.leftTrigger.pressed && pad.rightTrigger.pressed);
+    TapPad(Button(host,GCInputRightShoulder)); Drain();
+    assert(!pad.rightShoulder.pressed && pad.rightTrigger.pressed);
+    [x sendActionsForControlEvents:UIControlEventTouchDown]; Drain();
+    assert(pad.buttonX.pressed && pad.leftTrigger.pressed && pad.rightTrigger.pressed);
+    TapPad(y); Drain(); assert(pad.rightTrigger.pressed);
+    [x sendActionsForControlEvents:UIControlEventTouchUpInside]; Drain();
+    assert(!pad.buttonX.pressed && !pad.leftTrigger.pressed && !pad.rightTrigger.pressed);
+    TapPad(rt); TapPad(rt); TapPad(x); Drain();
+    assert([rt.accessibilityValue isEqual:@"Locked"] && pad.rightTrigger.pressed);
+    TapPad(rt); Drain(); assert(!pad.rightTrigger.pressed);
+    TapPad(lt); TapPad(Button(host,@"dpad.left")); Drain(); assert(!pad.leftTrigger.pressed);
+    [lt sendActionsForControlEvents:UIControlEventTouchDown];
+    TapPad(x); [lt sendActionsForControlEvents:UIControlEventTouchUpInside]; Drain();
+    assert(!pad.leftTrigger.pressed);
+    [lt sendActionsForControlEvents:UIControlEventTouchDown];
+    [lt sendActionsForControlEvents:UIControlEventTouchCancel]; Drain(); assert(!pad.leftTrigger.pressed);
+    [rt sendActionsForControlEvents:UIControlEventTouchDown];
+    CFRunLoopRunInMode(kCFRunLoopDefaultMode,.36,false); assert(pad.rightTrigger.pressed);
+    [rt sendActionsForControlEvents:UIControlEventTouchUpInside]; Drain(); assert(!pad.rightTrigger.pressed);
+    TapPad(lt); CFRunLoopRunInMode(kCFRunLoopDefaultMode,.36,false);
+    TapPad(lt); Drain(); assert(!pad.leftTrigger.pressed);
+    TapPad(rt); TapPad(rt); TapPad(lt);
+    NSTimeInterval start=NSProcessInfo.processInfo.systemUptime;
+    for (int round=0; round<30; round++) {
+        [manager showMenuFromButton:(id)Find(host,@"apb.settings")];
+        UIControl *customize = (id)Find(host,@"apb.customize");
+        assert(customize && customize.enabled);
+        CGPoint center=[customize.superview convertPoint:customize.center toView:host];
+        assert([host hitTest:center withEvent:nil] == customize);
+        TapPad(customize); [host layoutIfNeeded];
+        assert(manager.configuring && !Find(host,@"apb.customize"));
+        TapPad((id)Find(host,@"wolkaraforever.controls.sticksOnly")); [host layoutIfNeeded];
+        assert(x.hidden);
+        TapPad((id)Find(host,@"wolkaraforever.controls.full")); [host layoutIfNeeded];
+        assert(!x.hidden);
+        UIControl *close=round%2 ? (id)Find(host,@"wolkaraforever.controls.done") :
+            (id)[host hitTest:CGPointMake(4,4) withEvent:nil];
+        TapPad(close); [host layoutIfNeeded]; assert(!manager.configuring);
+    }
+    Drain(); assert(!pad.leftTrigger.pressed && !pad.rightTrigger.pressed);
+    printf("APB_STICKY_PASS: 30 panel round trips in %.3fs\n",NSProcessInfo.processInfo.systemUptime-start);
+}
 static void TestNativeInput(UIView *host, AKPreviewGamepad *manager) {
     GCExtendedGamepad *pad=manager.created.controller.extendedGamepad;
     assert(pad && manager.visible);
     [host layoutIfNeeded];
+    TestSticky(host,manager);
+    assert(manager.feedback.limits == 2); // Two lock cues.
+    manager.feedback.limits = 0;
     // Ring sectors own their visible area and leave the stick and separator gaps untouched.
     // + used to share the bottom labels' row; the app's toolbar now has the bottom centre
     // (44 pt tall, 8 pt up), so + is centred just above it.
@@ -337,30 +397,33 @@ static void TestNativeInput(UIView *host, AKPreviewGamepad *manager) {
     AssertLayoutSwitch(host,panel);
     host.bounds=normalBounds; [host layoutIfNeeded];
     AssertLayoutSwitch(host,panel);
-    UISwitch *outer=(id)Find(host,@"wolkaraforever.controls.swapShoulders");
-    assert(outer && !outer.on);
+    UIButton *outer=(id)Find(host,@"wolkaraforever.controls.swapShoulders");
+    assert(outer && !outer.selected);
     assert(CGRectGetMidX(Button(host,GCInputLeftTrigger).frame)>CGRectGetMidX(Button(host,GCInputLeftShoulder).frame));
     assert(CGRectGetMidX(Button(host,GCInputRightTrigger).frame)<CGRectGetMidX(Button(host,GCInputRightShoulder).frame));
-    outer.on=YES; [outer sendActionsForControlEvents:UIControlEventValueChanged]; [host layoutIfNeeded];
+    [outer sendActionsForControlEvents:UIControlEventTouchUpInside]; [host layoutIfNeeded];
     assert(CGRectGetMidX(Button(host,GCInputLeftTrigger).frame)<CGRectGetMidX(Button(host,GCInputLeftShoulder).frame));
     assert(CGRectGetMidX(Button(host,GCInputRightTrigger).frame)>CGRectGetMidX(Button(host,GCInputRightShoulder).frame));
     assert(![[AKGamepadLayout alloc] initWithDefaults:NSUserDefaults.standardUserDefaults].swapShoulders);
-    outer.on=NO; [outer sendActionsForControlEvents:UIControlEventValueChanged]; [host layoutIfNeeded];
+    [outer sendActionsForControlEvents:UIControlEventTouchUpInside]; [host layoutIfNeeded];
     NSUInteger silentButtons=manager.feedback.buttons, silentLimits=manager.feedback.limits;
     [Button(host,GCInputButtonA) sendActionsForControlEvents:UIControlEventTouchDown]; Drain();
     assert(!pad.buttonA.pressed);
     assert(!manager.feedback.enabled && manager.feedback.buttons==silentButtons && manager.feedback.limits==silentLimits);
-    UISwitch *haptics=(id)Find(host,@"wolkaraforever.controls.haptics"); assert(haptics.on);
-    haptics.on=NO; [haptics sendActionsForControlEvents:UIControlEventValueChanged];
+    UIButton *haptics=(id)Find(host,@"wolkaraforever.controls.haptics"); assert(haptics.selected);
+    [haptics sendActionsForControlEvents:UIControlEventTouchUpInside];
     assert(!Find(host,@"wolkaraforever.controls.performanceOverlay")); // No Tolkara performance HUD.
-    UISlider *scale=(id)Find(host,@"wolkaraforever.controls.frontScale");
-    scale.value=1.3; [scale sendActionsForControlEvents:UIControlEventValueChanged]; [host layoutIfNeeded];
+    UIControl *scale=(id)Find(host,@"wolkaraforever.controls.frontScale");
+    touch.point=CGPointMake(13,18);
+    assert([scale beginTrackingWithTouch:touch withEvent:nil]);
+    touch.point=CGPointMake(13+(scale.bounds.size.width-26)*(.65/.75),18);
+    assert([scale continueTrackingWithTouch:touch withEvent:nil]); [host layoutIfNeeded];
     UIView *cluster=Find(host,@"wolkaraforever.layout.left"); assert(cluster.frame.size.width>216);
-    UISlider *opacity=(id)Find(host,@"wolkaraforever.controls.transparency");
-    opacity.value=.7; [opacity sendActionsForControlEvents:UIControlEventValueChanged];
+    UIControl *opacity=(id)Find(host,@"wolkaraforever.controls.transparency");
+    [opacity setValue:@.7 forKey:@"value"]; [opacity sendActionsForControlEvents:UIControlEventValueChanged];
     assert(fabs(cluster.alpha-.3)<.001);
-    UISwitch *edit=(id)Find(host,@"wolkaraforever.controls.edit");
-    edit.on=YES; [edit sendActionsForControlEvents:UIControlEventValueChanged]; [host layoutIfNeeded];
+    UIButton *edit=(id)Find(host,@"wolkaraforever.controls.edit");
+    [edit sendActionsForControlEvents:UIControlEventTouchUpInside]; [host layoutIfNeeded];
     assert(!Find(host,@"wolkaraforever.controls.settings"));
     // Standalone buttons must remain hit-testable for their pan recognizer;
     // disabling them would allow groups to move but trap shoulders and +.
@@ -409,13 +472,13 @@ static void TestNativeInput(UIView *host, AKPreviewGamepad *manager) {
     [Button(host,GCInputButtonA) sendActionsForControlEvents:UIControlEventTouchUpInside];
     [manager toggleSettings];
     [(UIButton *)Find(host,@"wolkaraforever.controls.reset") sendActionsForControlEvents:UIControlEventTouchUpInside];
-    assert(((UISwitch *)Find(host,@"wolkaraforever.controls.haptics")).on);
-    assert(!((UISwitch *)Find(host,@"wolkaraforever.controls.performanceOverlay")).on);
-    UISegmentedControl *sticksOnly=(id)Find(host,@"wolkaraforever.controls.sticksOnly");
-    assert(sticksOnly.selectedSegmentIndex == 0);
+    assert(((UIButton *)Find(host,@"wolkaraforever.controls.haptics")).selected);
+    assert(!((UIButton *)Find(host,@"wolkaraforever.controls.performanceOverlay")).selected);
+    UIButton *sticksOnly=(id)Find(host,@"wolkaraforever.controls.sticksOnly");
+    assert(!sticksOnly.selected);
     NSArray *faces = @[GCInputButtonA, GCInputButtonB, GCInputButtonX, GCInputButtonY];
     for (NSString *element in faces) Button(host,element);
-    sticksOnly.selectedSegmentIndex=1; [sticksOnly sendActionsForControlEvents:UIControlEventValueChanged];
+    [sticksOnly sendActionsForControlEvents:UIControlEventTouchUpInside];
     UIView *xButton = Find(host, [@"tolkara.gamepad." stringByAppendingString:GCInputButtonX]);
     assert(xButton && xButton.hidden);
     [manager toggleSettings]; [host layoutIfNeeded];
@@ -423,8 +486,8 @@ static void TestNativeInput(UIView *host, AKPreviewGamepad *manager) {
     assert([[AKGamepadLayout alloc] initWithDefaults:NSUserDefaults.standardUserDefaults].sticksOnly);
     [manager toggleSettings];
     sticksOnly=(id)Find(host,@"wolkaraforever.controls.sticksOnly");
-    assert(sticksOnly.selectedSegmentIndex == 1 && xButton.hidden);
-    sticksOnly.selectedSegmentIndex=0; [sticksOnly sendActionsForControlEvents:UIControlEventValueChanged];
+    assert(sticksOnly.selected && xButton.hidden);
+    [(UIButton *)Find(host,@"wolkaraforever.controls.full") sendActionsForControlEvents:UIControlEventTouchUpInside];
     [manager toggleSettings]; [host layoutIfNeeded];
     for (NSString *element in faces) Button(host,element);
     assert(![[AKGamepadLayout alloc] initWithDefaults:NSUserDefaults.standardUserDefaults].sticksOnly);
@@ -500,8 +563,13 @@ static void TestLifecycle(UIView *host) {
     [NSNotificationCenter.defaultCenter postNotificationName:GCControllerDidConnectNotification object:pad.lastConnection.controller];
     CFRunLoopRunInMode(kCFRunLoopDefaultMode,0.03,false);
     assert(pad.visible && pad.connections==2);
+    [host layoutIfNeeded];
+    TapPad(Button(host,GCInputLeftTrigger));
+    assert(pad.lastConnection.held.count == 1);
     pad.devices=@[]; pad.keyboardVisible=YES; assert(!pad.visible && pad.lastConnection.disconnects);
     pad.keyboardVisible=NO; [pad.lastConnection finish:nil]; assert(pad.visible);
+    TapPad(Button(host,GCInputRightTrigger)); TapPad(Button(host,GCInputRightTrigger));
+    assert(pad.lastConnection.held.count == 1);
     [NSNotificationCenter.defaultCenter postNotificationName:UIApplicationWillResignActiveNotification object:nil];
     assert(!pad.visible);
     [NSNotificationCenter.defaultCenter postNotificationName:UIApplicationDidBecomeActiveNotification object:nil];
@@ -519,14 +587,29 @@ static void TestLifecycle(UIView *host) {
     assert(!Find(host,@"wolkaraforever.controls.settings"));
     pad.devices=@[]; [pad refresh]; [pad.lastConnection finish:nil]; assert(pad.visible);
     [pad toggleSettings];
-    UISwitch *edit=(id)Find(host,@"wolkaraforever.controls.edit");
-    edit.on=YES; [edit sendActionsForControlEvents:UIControlEventValueChanged]; assert(pad.configuring);
+    UIButton *edit=(id)Find(host,@"wolkaraforever.controls.edit");
+    [edit sendActionsForControlEvents:UIControlEventTouchUpInside]; assert(pad.configuring);
     pad.devices=@[(id)physical]; [pad refresh]; assert(!pad.visible && !pad.configuring);
     physical.isSnapshot=YES; [pad refresh]; [pad.lastConnection finish:nil]; assert(pad.visible);
     host.hidden=YES; [pad refresh]; assert(!pad.visible);
     host.hidden=NO; [pad refresh];
     [pad invalidate]; [pad.lastConnection finish:nil]; assert(!pad.visible);
     count=pad.connections; [pad refresh]; assert(pad.connections==count);
+    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+    NSDictionary *options = @{@"APBStickyLT":@NO, @"APBStickyLB":@YES, @"APBStickyLock":@NO,
+                              @"APBStickyRelease":@NO, @"APBStickyHaptics":@NO};
+    for (NSString *key in options) [defaults setObject:options[key] forKey:key];
+    pad=[[AKFixtureGamepad alloc] initWithHostView:host];
+    for (NSString *key in options) [defaults removeObjectForKey:key];
+    [pad refresh]; [pad.lastConnection finish:nil]; [host layoutIfNeeded];
+    TapPad(Button(host,GCInputLeftTrigger)); assert(!pad.lastConnection.held.count);
+    UIControl *lb=Button(host,GCInputLeftShoulder);
+    TapPad(lb); TapPad(lb); assert(!pad.lastConnection.held.count);
+    TapPad(lb); TapPad(Button(host,GCInputButtonX));
+    assert([pad.lastConnection.held containsObject:GCInputLeftShoulder]);
+    pad.devices=@[(id)physical]; physical.isSnapshot=NO; [pad refresh];
+    assert(!pad.visible && !pad.lastConnection.held.count);
+    [pad invalidate];
     puts("TOUCH_GAMEPAD_LIFECYCLE_PASS: physical connection closes settings and editing; physical priority, own/snapshot filtering, keyboard/focus cancellation, late replies, failure, retry and teardown.");
 }
 
@@ -590,6 +673,7 @@ static void TestLifecycle(UIView *host) {
     self.gamepad=[[AKPreviewGamepad alloc] initWithHostView:self.window.rootViewController.view];
     UIButton *settings=[UIButton buttonWithType:UIButtonTypeSystem];
     [settings setImage:[UIImage systemImageNamed:@"gearshape"] forState:UIControlStateNormal];
+    settings.accessibilityIdentifier=@"apb.settings";
     settings.accessibilityLabel=@"Touch control settings";
     settings.frame=CGRectMake(self.window.bounds.size.width/2-22,8,44,44);
     settings.layer.zPosition=100001;

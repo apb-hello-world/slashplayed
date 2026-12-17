@@ -4,6 +4,7 @@
 @interface AKTouchHaptics : NSObject
 @property(nonatomic) BOOL enabled;
 - (void)buttonPressed;
+- (void)modifierChangedLocked:(BOOL)locked;
 - (void)stickMoved:(CGPoint)position left:(BOOL)left;
 - (void)reset;
 @end

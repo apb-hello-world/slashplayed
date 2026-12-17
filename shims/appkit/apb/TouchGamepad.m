@@ -24,10 +24,20 @@ CGPoint AKTouchGamepadStickPosition(CGPoint point, CGSize size) {
     return CGPointMake(x * scale,y * scale);
 }
 
+typedef NS_ENUM(NSInteger, AKLatch) { AKIdle, AKArmed, AKLocked };
+
+static BOOL AKStickyOption(NSString *suffix, BOOL fallback) {
+    NSNumber *value = [NSUserDefaults.standardUserDefaults objectForKey:[@"APBSticky" stringByAppendingString:suffix]];
+    return value ? value.boolValue : fallback;
+}
+
 @interface AKGamepadButton : UIButton
 @property(nonatomic, copy) NSString *element;
 @property(nonatomic, readonly) BOOL pressed;
 @property(nonatomic) NSInteger sector;
+@property(nonatomic) AKLatch latch;
+@property(nonatomic) BOOL tap, used, reentered;
+@property(nonatomic) NSTimeInterval downAt, armedAt;
 - (void)releaseInput;
 @end
 @implementation AKGamepadButton { CAShapeLayer *_sectorLayer; UIBezierPath *_sectorPath; }
@@ -40,17 +50,31 @@ CGPoint AKTouchGamepadStickPosition(CGPoint point, CGSize size) {
         self.layer.borderColor = [UIColor colorWithWhite:1 alpha:0.3].CGColor;
         self.backgroundColor = [UIColor colorWithWhite:0.13 alpha:0.64];
         [self setTitleColor:[UIColor colorWithWhite:1 alpha:0.95] forState:UIControlStateNormal];
-        [self addTarget:self action:@selector(pressInput) forControlEvents:UIControlEventTouchDown|UIControlEventTouchDragEnter];
-        [self addTarget:self action:@selector(releaseInput) forControlEvents:UIControlEventTouchUpInside|UIControlEventTouchUpOutside|UIControlEventTouchCancel|UIControlEventTouchDragExit];
+        [self addTarget:self action:@selector(pressInput) forControlEvents:UIControlEventTouchDown];
+        [self addTarget:self action:@selector(reenterInput) forControlEvents:UIControlEventTouchDragEnter];
+        [self addTarget:self action:@selector(tapEnded) forControlEvents:UIControlEventTouchUpInside];
+        [self addTarget:self action:@selector(releaseInput) forControlEvents:UIControlEventTouchUpOutside|UIControlEventTouchCancel|UIControlEventTouchDragExit];
     }
     return self;
 }
 - (void)setPressed:(BOOL)pressed {
     if (_pressed == pressed) return;
     _pressed = pressed;
-    UIColor *color = pressed ? [UIColor colorWithRed:0.1 green:0.55 blue:0.65 alpha:0.8] : [UIColor colorWithWhite:0.13 alpha:0.64];
-    if (_sector >= 0) _sectorLayer.fillColor = color.CGColor; else self.backgroundColor = color;
+    [self paintButton];
     [self sendActionsForControlEvents:UIControlEventValueChanged];
+}
+- (void)setLatch:(AKLatch)state {
+    _latch = state;
+    self.accessibilityValue = state == AKLocked ? @"Locked" : state == AKArmed ? @"Armed" : nil;
+    [self setImage:state == AKLocked ? [UIImage systemImageNamed:@"lock.fill"] : nil forState:UIControlStateNormal];
+    self.tintColor = UIColor.whiteColor;
+    [self paintButton];
+}
+- (void)paintButton {
+    UIColor *color = _pressed ? [UIColor colorWithRed:0.1 green:0.55 blue:0.65 alpha:0.8] : [UIColor colorWithWhite:0.13 alpha:0.64];
+    if (_latch == AKArmed) color = [UIColor colorWithRed:.04 green:.37 blue:.95 alpha:1];
+    if (_latch == AKLocked) color = [UIColor colorWithRed:.85 green:.46 blue:.02 alpha:1];
+    if (_sector >= 0) _sectorLayer.fillColor = color.CGColor; else self.backgroundColor = color;
 }
 - (void)setSector:(NSInteger)sector {
     _sector = sector; self.backgroundColor = UIColor.clearColor; self.layer.borderWidth = 0;
@@ -79,8 +103,13 @@ CGPoint AKTouchGamepadStickPosition(CGPoint point, CGSize size) {
     CGPoint point = [self convertPoint:self.titleLabel.center toView:self.window];
     return [self.window convertPoint:point toCoordinateSpace:self.window.screen.coordinateSpace];
 }
-- (void)pressInput { [self setPressed:YES]; }
-- (void)releaseInput { [self setPressed:NO]; }
+- (void)pressInput { _reentered = NO; [self setPressed:YES]; }
+- (void)reenterInput { _reentered = YES; [self setPressed:YES]; }
+- (void)tapEnded {
+    _tap = !_reentered && NSProcessInfo.processInfo.systemUptime - _downAt < .30;
+    [self setPressed:NO];
+}
+- (void)releaseInput { _tap = NO; [self setPressed:NO]; }
 @end
 
 @interface AKGamepadStick : UIControl
@@ -126,6 +155,40 @@ CGPoint AKTouchGamepadStickPosition(CGPoint point, CGSize size) {
 - (void)reset { [self updatePosition:CGPointZero]; }
 @end
 
+// Lightweight tracking without a system slider's animated thumb.
+@interface AKPadSlider : UIControl
+@property(nonatomic) CGFloat minimumValue, maximumValue, value;
+@end
+@implementation AKPadSlider
+- (CGSize)intrinsicContentSize { return CGSizeMake(120, 36); }
+- (void)setValue:(CGFloat)value {
+    _value = MIN(_maximumValue, MAX(_minimumValue, value));
+    [self setNeedsDisplay];
+}
+- (void)drawRect:(CGRect)rect {
+    CGFloat y = CGRectGetMidY(self.bounds);
+    CGFloat width = self.bounds.size.width - 26;
+    CGFloat x = 13 + width * (_value-_minimumValue)/(_maximumValue-_minimumValue);
+    [UIColor.darkGrayColor setFill]; UIRectFill(CGRectMake(13,y-2,width,4));
+    [UIColor.systemBlueColor setFill]; UIRectFill(CGRectMake(13,y-2,x-13,4));
+    [UIColor.whiteColor setFill]; [[UIBezierPath bezierPathWithOvalInRect:CGRectMake(x-12,y-12,24,24)] fill];
+}
+- (void)adjust:(CGFloat)value {
+    self.value = value;
+    [self sendActionsForControlEvents:UIControlEventValueChanged];
+}
+- (void)accessibilityIncrement { [self adjust:_value+.05]; }
+- (void)accessibilityDecrement { [self adjust:_value-.05]; }
+- (BOOL)beginTrackingWithTouch:(UITouch *)touch withEvent:(UIEvent *)event {
+    CGFloat fraction = ([touch locationInView:self].x-13)/MAX(1,self.bounds.size.width-26);
+    [self adjust:_minimumValue + fraction*(_maximumValue-_minimumValue)];
+    return YES;
+}
+- (BOOL)continueTrackingWithTouch:(UITouch *)touch withEvent:(UIEvent *)event {
+    return [self beginTrackingWithTouch:touch withEvent:event];
+}
+@end
+
 @interface AKGamepadOverlay : UIView <UIGestureRecognizerDelegate>
 @property(nonatomic, readonly) NSDictionary<NSString *,AKGamepadButton *> *buttons;
 @property(nonatomic, readonly) AKGamepadStick *leftStick;
@@ -134,6 +197,7 @@ CGPoint AKTouchGamepadStickPosition(CGPoint point, CGSize size) {
 @property(nonatomic) BOOL controlsVisible;
 @property(nonatomic, readonly) BOOL configuring;
 @property(nonatomic, readonly) BOOL editing;
+@property(nonatomic, copy) void (^clearModifiers)(void);
 @property(nonatomic, copy) void (^configurationChanged)(void);
 - (void)reset;
 - (void)toggleSettings;
@@ -145,10 +209,10 @@ CGPoint AKTouchGamepadStickPosition(CGPoint point, CGSize size) {
     UIView *_settings;
     UIButton *_editDone;
     UILabel *_hint;
-    UISwitch *_editSwitch, *_hapticsSwitch, *_overlaySwitch, *_swapShouldersSwitch;
-    UISegmentedControl *_layoutPicker;
+    UIButton *_hapticsSwitch, *_swapShouldersSwitch, *_full, *_compact, *_backdrop;
+    UIStackView *_layoutPicker;
     UIStackView *_settingsColumns;
-    NSArray<UISlider *> *_sliders;
+    NSArray<AKPadSlider *> *_sliders;
     NSArray<UILabel *> *_values;
     CAShapeLayer *_editGrid, *_editAxes;
 }
@@ -373,16 +437,51 @@ static const CGFloat AKJumpReachOuter = 146, AKJumpReachInner = 50, AKJumpReachA
     label.font = [UIFont systemFontOfSize:15 weight:UIFontWeightMedium]; label.numberOfLines = 0;
     return label;
 }
+- (UIButton *)choice:(NSString *)name title:(NSString *)title action:(SEL)action {
+    UIButton *button = [UIButton buttonWithType:UIButtonTypeCustom];
+    button.accessibilityIdentifier = [@"wolkaraforever.controls." stringByAppendingString:name];
+    [button setTitle:title forState:UIControlStateNormal];
+    button.titleLabel.font = [UIFont systemFontOfSize:16 weight:UIFontWeightSemibold];
+    button.titleLabel.adjustsFontSizeToFitWidth = YES;
+    button.layer.cornerRadius = 10;
+    button.backgroundColor = [UIColor colorWithWhite:.19 alpha:1];
+    [button addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
+    return button;
+}
+- (void)updateChoices {
+    _compact.selected = _preferences.sticksOnly;
+    _full.selected = !_compact.selected;
+    _hapticsSwitch.selected = _preferences.hapticsEnabled;
+    _swapShouldersSwitch.selected = !_preferences.swapShoulders;
+    for (UIButton *button in @[_compact,_full,_hapticsSwitch,_swapShouldersSwitch]) {
+        button.backgroundColor = button.selected ? UIColor.systemBlueColor : [UIColor colorWithWhite:.19 alpha:1];
+    }
+    for (UIButton *button in @[_hapticsSwitch,_swapShouldersSwitch]) {
+        NSString *title = button == _hapticsSwitch ? @"Haptics" : @"Outer triggers";
+        [button setTitle:[title stringByAppendingString:button.selected ? @" · On" : @" · Off"] forState:UIControlStateNormal];
+    }
+}
+- (void)removeSettings {
+    [_backdrop removeFromSuperview]; _backdrop = nil;
+    [_settings removeFromSuperview]; _settings = nil;
+    _sliders = nil; _values = nil; _hapticsSwitch = nil; _swapShouldersSwitch = nil;
+    _layoutPicker = nil; _full = nil; _compact = nil; _settingsColumns = nil;
+}
 - (void)toggleSettings {
     if (_settings || _editing) { [self finishConfiguration]; return; }
     [self reset];
+    _backdrop = [UIButton buttonWithType:UIButtonTypeCustom];
+    _backdrop.frame = self.bounds;
+    _backdrop.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    [_backdrop addTarget:self action:@selector(finishConfiguration) forControlEvents:UIControlEventTouchUpInside];
+    [self addSubview:_backdrop];
     _settings = [UIView new]; _settings.backgroundColor = [UIColor colorWithRed:.06 green:.08 blue:.11 alpha:1];
     _settings.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
     _settings.layer.cornerRadius = 20; _settings.layer.borderWidth = 1;
     _settings.layer.borderColor = [UIColor colorWithWhite:1 alpha:.2].CGColor;
     _settings.accessibilityIdentifier = @"wolkaraforever.controls.settings";
     [self addSubview:_settings];
-    UIScrollView *scroll = [UIScrollView new]; scroll.translatesAutoresizingMaskIntoConstraints = NO;
+    UIScrollView *scroll = [UIScrollView new]; scroll.translatesAutoresizingMaskIntoConstraints = NO; scroll.delaysContentTouches = NO;
     [_settings addSubview:scroll];
     UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[[self label:AKHostLocalized(@"touch.settings.title")]]];
     stack.axis = UILayoutConstraintAxisVertical; stack.spacing = 6; stack.translatesAutoresizingMaskIntoConstraints = NO;
@@ -399,57 +498,35 @@ static const CGFloat AKJumpReachOuter = 146, AKJumpReachInner = 50, AKJumpReachA
     CGFloat min[] = {0,0.8,0.65}, max[] = {0.95,1.5,1.4};
     for (NSUInteger i=0; i<3; i++) {
         UILabel *value = [self label:@""]; [values addObject:value]; [sizes addArrangedSubview:value];
-        UISlider *slider = [UISlider new]; slider.tag = i; slider.minimumValue = min[i]; slider.maximumValue = max[i]; slider.value = initial[i];
+        AKPadSlider *slider = [AKPadSlider new]; slider.opaque = NO; slider.contentMode = UIViewContentModeRedraw;
+        slider.isAccessibilityElement = YES; slider.accessibilityTraits = UIAccessibilityTraitAdjustable;
+        slider.tag = i; slider.minimumValue = min[i]; slider.maximumValue = max[i]; slider.value = initial[i];
         slider.accessibilityLabel = names[i]; slider.accessibilityIdentifier = [@"wolkaraforever.controls." stringByAppendingString:@[@"transparency",@"rearScale",@"frontScale"][i]];
         [slider addTarget:self action:@selector(sliderChanged:) forControlEvents:UIControlEventValueChanged];
         [sliders addObject:slider]; [sizes addArrangedSubview:slider];
     }
     _sliders = sliders; _values = values; [self updateValues];
     // Keep both choices above the scroll area, even on short landscape screens.
-    _layoutPicker = [[UISegmentedControl alloc] initWithItems:@[@"Full gamepad", @"Sticks + jump"]];
-    _layoutPicker.selectedSegmentIndex = _preferences.sticksOnly ? 1 : 0;
-    _layoutPicker.accessibilityIdentifier = @"wolkaraforever.controls.sticksOnly";
+    _full = [self choice:@"full" title:@"Full gamepad" action:@selector(layoutChanged:)];
+    _compact = [self choice:@"sticksOnly" title:@"Sticks + jump" action:@selector(layoutChanged:)];
+    _layoutPicker = [[UIStackView alloc] initWithArrangedSubviews:@[_full,_compact]];
+    _layoutPicker.spacing = 6;
+    _layoutPicker.distribution = UIStackViewDistributionFillEqually;
     _layoutPicker.translatesAutoresizingMaskIntoConstraints = NO;
-    [_layoutPicker addTarget:self action:@selector(layoutChanged:) forControlEvents:UIControlEventValueChanged];
     [_settings addSubview:_layoutPicker];
-    _swapShouldersSwitch = [UISwitch new]; _swapShouldersSwitch.on = !_preferences.swapShoulders;
-    _swapShouldersSwitch.accessibilityLabel = AKHostLocalized(@"touch.settings.outerTriggers");
-    _swapShouldersSwitch.accessibilityIdentifier = @"wolkaraforever.controls.swapShoulders";
-    [_swapShouldersSwitch addTarget:self action:@selector(swapShouldersChanged:) forControlEvents:UIControlEventValueChanged];
-    UIStackView *shouldersRow = [[UIStackView alloc] initWithArrangedSubviews:@[[self label:AKHostLocalized(@"touch.settings.outerTriggers")],_swapShouldersSwitch]];
-    shouldersRow.axis = UILayoutConstraintAxisHorizontal; shouldersRow.alignment = UIStackViewAlignmentCenter;
-    [options addArrangedSubview:shouldersRow];
-    _hapticsSwitch = [UISwitch new]; _hapticsSwitch.on = _preferences.hapticsEnabled;
-    _hapticsSwitch.accessibilityLabel = AKHostLocalized(@"touch.settings.haptics");
-    _hapticsSwitch.accessibilityIdentifier = @"wolkaraforever.controls.haptics";
-    [_hapticsSwitch addTarget:self action:@selector(hapticsChanged:) forControlEvents:UIControlEventValueChanged];
-    UIStackView *hapticsRow = [[UIStackView alloc] initWithArrangedSubviews:@[[self label:AKHostLocalized(@"touch.settings.haptics")],_hapticsSwitch]];
-    hapticsRow.axis = UILayoutConstraintAxisHorizontal; hapticsRow.alignment = UIStackViewAlignmentCenter;
-    [options addArrangedSubview:hapticsRow];
-    // The optional performance HUD. It is a display preference, not a layout or
-    // input one: turning it on does not move, resize or rebind any control.
-    _overlaySwitch = [UISwitch new]; _overlaySwitch.on = _preferences.performanceOverlayEnabled;
-    _overlaySwitch.accessibilityLabel = AKHostLocalized(@"touch.settings.overlay");
-    _overlaySwitch.accessibilityIdentifier = @"wolkaraforever.controls.performanceOverlay";
-    [_overlaySwitch addTarget:self action:@selector(overlayChanged:) forControlEvents:UIControlEventValueChanged];
-    UIStackView *overlayRow = [[UIStackView alloc] initWithArrangedSubviews:@[[self label:AKHostLocalized(@"touch.settings.overlay.detail")],_overlaySwitch]];
-    overlayRow.axis = UILayoutConstraintAxisHorizontal; overlayRow.alignment = UIStackViewAlignmentCenter;
-    overlayRow.hidden = YES; // No Wolkara performance HUD in Slashplayed.
-    _editSwitch = [UISwitch new]; _editSwitch.accessibilityLabel = AKHostLocalized(@"touch.settings.edit");
-    _editSwitch.accessibilityIdentifier = @"wolkaraforever.controls.edit";
-    [_editSwitch addTarget:self action:@selector(beginEditing:) forControlEvents:UIControlEventValueChanged];
-    UIStackView *editRow = [[UIStackView alloc] initWithArrangedSubviews:@[[self label:AKHostLocalized(@"touch.settings.edit")],_editSwitch]];
-    editRow.axis = UILayoutConstraintAxisHorizontal; editRow.alignment = UIStackViewAlignmentCenter;
-    [options addArrangedSubview:editRow];
-    [options addArrangedSubview:[self label:AKHostLocalized(@"touch.settings.edit.detail")]];
-    UIButton *reset = [UIButton buttonWithType:UIButtonTypeSystem]; [reset setTitle:AKHostLocalized(@"touch.settings.reset") forState:UIControlStateNormal];
-    reset.accessibilityIdentifier = @"wolkaraforever.controls.reset";
-    [reset addTarget:self action:@selector(resetLayout) forControlEvents:UIControlEventTouchUpInside];
-    UIButton *done = [UIButton buttonWithType:UIButtonTypeSystem]; [done setTitle:AKHostLocalized(@"common.done") forState:UIControlStateNormal];
-    done.accessibilityIdentifier = @"wolkaraforever.controls.done";
-    [done addTarget:self action:@selector(finishConfiguration) forControlEvents:UIControlEventTouchUpInside];
+    _swapShouldersSwitch = [self choice:@"swapShoulders" title:@"" action:@selector(swapShouldersChanged)];
+    _hapticsSwitch = [self choice:@"haptics" title:@"" action:@selector(hapticsChanged)];
+    UIButton *edit = [self choice:@"edit" title:AKHostLocalized(@"touch.settings.edit") action:@selector(beginEditing)];
+    for (UIButton *option in @[_swapShouldersSwitch,_hapticsSwitch,edit]) {
+        [options addArrangedSubview:option];
+        [option.heightAnchor constraintEqualToConstant:44].active = YES;
+    }
+    [self updateChoices];
+    UIButton *reset = [self choice:@"reset" title:AKHostLocalized(@"touch.settings.reset") action:@selector(resetLayout)];
+    UIButton *done = [self choice:@"done" title:AKHostLocalized(@"common.done") action:@selector(finishConfiguration)];
+    done.backgroundColor = UIColor.systemBlueColor;
     UIStackView *footer = [[UIStackView alloc] initWithArrangedSubviews:@[reset,done]];
-    footer.axis = UILayoutConstraintAxisHorizontal; footer.distribution = UIStackViewDistributionFillEqually;
+    footer.spacing = 6; footer.axis = UILayoutConstraintAxisHorizontal; footer.distribution = UIStackViewDistributionFillEqually;
     footer.translatesAutoresizingMaskIntoConstraints = NO; [_settings addSubview:footer];
     [NSLayoutConstraint activateConstraints:@[
         [footer.bottomAnchor constraintEqualToAnchor:_settings.bottomAnchor constant:-8], [footer.heightAnchor constraintEqualToConstant:44],
@@ -472,48 +549,41 @@ static const CGFloat AKJumpReachOuter = 146, AKJumpReachInner = 50, AKJumpReachA
     _values[2].text = AKHostLocalizedFormat(@"touch.settings.stickSize.value", _preferences.frontScale*100);
     for (NSUInteger i=0; i<_sliders.count; i++) _sliders[i].accessibilityValue = _values[i].text;
 }
-- (void)sliderChanged:(UISlider *)slider {
+- (void)sliderChanged:(AKPadSlider *)slider {
     if (slider.tag == 0) _preferences.opacity = 1-slider.value;
     else if (slider.tag == 1) _preferences.rearScale = slider.value;
     else if (slider.tag == 2) _preferences.frontScale = slider.value;
-    [_preferences save]; [self updateValues]; [self updateAppearance];
+    [self updateValues]; [self updateAppearance]; // Save when leaving the sheet.
 }
-- (void)swapShouldersChanged:(UISwitch *)sender {
-    [self reset]; _preferences.swapShoulders = !sender.on; [_preferences save];
-    [self updateAppearance];
+- (void)swapShouldersChanged {
+    _preferences.swapShoulders = !_preferences.swapShoulders; [_preferences save];
+    [self updateChoices]; [self updateAppearance];
 }
-- (void)layoutChanged:(UISegmentedControl *)sender {
-    [self reset]; _preferences.sticksOnly = sender.selectedSegmentIndex == 1; [_preferences save];
-    [self updateAppearance];
+- (void)layoutChanged:(UIButton *)sender {
+    _preferences.sticksOnly = sender == _compact;
+    [self updateChoices]; [self updateAppearance];
 }
-- (void)hapticsChanged:(UISwitch *)sender {
-    _preferences.hapticsEnabled = sender.on; [_preferences save];
-    if (self.configurationChanged) self.configurationChanged();
+- (void)hapticsChanged {
+    _preferences.hapticsEnabled = !_preferences.hapticsEnabled;
+    [self updateChoices];
 }
-- (void)overlayChanged:(UISwitch *)sender {
-    _preferences.performanceOverlayEnabled = sender.on; [_preferences save];
-    if (self.configurationChanged) self.configurationChanged();
-}
-- (void)beginEditing:(UISwitch *)sender {
-    if (!sender.on) return;
-    [self reset]; _editing = YES; [_settings removeFromSuperview]; _settings = nil;
-    _sliders = nil; _values = nil; _editSwitch = nil; _hapticsSwitch = nil; _overlaySwitch = nil; _swapShouldersSwitch = nil; _layoutPicker = nil; _settingsColumns = nil;
+- (void)beginEditing {
+    [self reset]; [_preferences save]; _editing = YES; [self removeSettings];
     [self updateAppearance]; if (self.configurationChanged) self.configurationChanged();
 }
 - (void)resetLayout {
     [self reset]; [_preferences reset];
     _sliders[0].value = 1-_preferences.opacity; _sliders[1].value = _preferences.rearScale; _sliders[2].value = _preferences.frontScale;
-    _hapticsSwitch.on = _preferences.hapticsEnabled; _swapShouldersSwitch.on = !_preferences.swapShoulders;
-    _overlaySwitch.on = _preferences.performanceOverlayEnabled;
-    _layoutPicker.selectedSegmentIndex = _preferences.sticksOnly ? 1 : 0;
+    [self updateChoices];
     [self updateValues]; [self updateAppearance];
 }
 - (void)finishConfiguration {
     [self reset]; [_preferences save]; _editing = NO; [_dragOrigins removeAllObjects];
-    [_settings removeFromSuperview]; _settings = nil; _sliders = nil; _values = nil; _editSwitch = nil; _hapticsSwitch = nil; _overlaySwitch = nil; _swapShouldersSwitch = nil; _layoutPicker = nil; _settingsColumns = nil;
+    [self removeSettings];
     [self updateAppearance]; if (self.configurationChanged) self.configurationChanged();
 }
 - (void)reset {
+    if (self.clearModifiers) self.clearModifiers();
     for (AKGamepadButton *button in _buttons.allValues) [button releaseInput];
     [_leftStick reset]; [_rightStick reset];
 }
@@ -525,7 +595,10 @@ static const CGFloat AKJumpReachOuter = 146, AKJumpReachInner = 50, AKJumpReachA
     AKGamepadOverlay *_overlay;
     AKTouchHaptics *_haptics;
     BOOL _active, _connecting, _cancelConnect, _failed, _invalidated;
+    UIView *_apbPopup;
     BOOL _spaceDown;
+    NSArray<AKGamepadButton *> *_modifiers;
+    BOOL _lockEnabled, _autoRelease, _modifierFeedback;
 }
 - (instancetype)initWithHostView:(UIView *)host {
     if ((self = [super init])) {
@@ -536,6 +609,16 @@ static const CGFloat AKJumpReachOuter = 146, AKJumpReachInner = 50, AKJumpReachA
         _overlay.layer.zPosition = 2; // Above the game Metal layer.
         [host addSubview:_overlay];
         __weak AKTouchGamepad *weakSelf = self;
+        NSMutableArray *modifiers = [NSMutableArray new];
+        NSDictionary *keys = @{@"LT":GCInputLeftTrigger, @"RT":GCInputRightTrigger,
+                               @"LB":GCInputLeftShoulder, @"RB":GCInputRightShoulder};
+        for (NSString *key in keys)
+            if (AKStickyOption(key, [key hasSuffix:@"T"])) [modifiers addObject:_overlay.buttons[keys[key]]];
+        _modifiers = modifiers.copy;
+        _lockEnabled = AKStickyOption(@"Lock", YES);
+        _autoRelease = AKStickyOption(@"Release", YES);
+        _modifierFeedback = AKStickyOption(@"Haptics", YES);
+        _overlay.clearModifiers = ^{ [weakSelf clearModifiers]; };
         _overlay.configurationChanged = ^{
             AKTouchGamepad *self = weakSelf;
             [self updateHaptics];
@@ -591,6 +674,7 @@ static const CGFloat AKJumpReachOuter = 146, AKJumpReachInner = 50, AKJumpReachA
 - (void)setVisible:(BOOL)visible {
     if (!visible) [self holdSpace:NO];
     if (_visible == visible) return;
+    [self dismissPadMenu];
     _visible = visible; _overlay.controlsVisible = visible;
     [self updateHaptics];
     if (self.visibilityChanged) self.visibilityChanged(visible);
@@ -610,6 +694,56 @@ static const CGFloat AKJumpReachOuter = 146, AKJumpReachInner = 50, AKJumpReachA
     _spaceDown = down;
     [(id<AKTouchControlsDelegate>)_host touchKey:49 characters:@" " pressed:down];
 }
+- (void)clearModifiers {
+    for (AKGamepadButton *button in _modifiers) {
+        if (button.latch != AKIdle) {
+            button.latch = AKIdle;
+            [_virtualController setValue:0 forButtonElement:button.element];
+        }
+        button.used = NO;
+    }
+}
+- (void)modifierChanged:(AKGamepadButton *)button {
+    NSTimeInterval now = NSProcessInfo.processInfo.systemUptime;
+    if (button.pressed) {
+        button.downAt = now;
+        button.used = NO;
+        if (button.latch == AKIdle) {
+            [_virtualController setValue:1 forButtonElement:button.element];
+            if (_modifierFeedback) [_haptics buttonPressed];
+        }
+        return;
+    }
+    AKLatch next = AKIdle;
+    if (button.tap && !button.used) {
+        if (button.latch == AKIdle) {
+            next = AKArmed;
+            button.armedAt = now;
+        } else if (button.latch == AKArmed && _lockEnabled && button.downAt - button.armedAt <= .32) {
+            next = AKLocked;
+        }
+    }
+    if (next == AKIdle) [_virtualController setValue:0 forButtonElement:button.element];
+    if (next != button.latch) {
+        button.latch = next;
+        if (_modifierFeedback) [_haptics modifierChangedLocked:next == AKLocked];
+    }
+}
+// Send the action's up event before lifting its modifiers. Movement and
+// targeting never consume an armed layer.
+- (void)actionChanged:(AKGamepadButton *)action {
+    for (AKGamepadButton *modifier in _modifiers) {
+        if (action.pressed) {
+            if (modifier.pressed || modifier.latch == AKArmed) modifier.used = YES;
+        } else if (_autoRelease && modifier.used && modifier.latch == AKArmed && !modifier.pressed) {
+            for (AKGamepadButton *other in _overlay.buttons.allValues)
+                if (other.sector >= 0 && other.pressed) return;
+            modifier.latch = AKIdle;
+            [_virtualController setValue:0 forButtonElement:modifier.element];
+            if (_modifierFeedback) [_haptics modifierChangedLocked:NO];
+        }
+    }
+}
 - (void)buttonChanged:(AKGamepadButton *)button {
     if ([self jumpsWithSpace:button]) {
         if (!button.pressed) { [self holdSpace:NO]; return; }
@@ -619,12 +753,15 @@ static const CGFloat AKJumpReachOuter = 146, AKJumpReachInner = 50, AKJumpReachA
         return;
     }
     if (!_visible || _overlay.configuring) return;
+    if (button.pressed && [button.element isEqualToString:GCInputButtonMenu]) [self clearModifiers];
+    if ([_modifiers containsObject:button]) { [self modifierChanged:button]; return; }
     if (button.pressed) [_haptics buttonPressed];
     if ([button.element hasPrefix:@"dpad."]) {
         CGPoint value = CGPointMake(_overlay.buttons[@"dpad.right"].pressed - _overlay.buttons[@"dpad.left"].pressed,
                                     _overlay.buttons[@"dpad.up"].pressed - _overlay.buttons[@"dpad.down"].pressed);
         [_virtualController setPosition:value forDirectionPadElement:GCInputDirectionPad];
     } else [_virtualController setValue:button.pressed ? 1 : 0 forButtonElement:button.element];
+    if (button.sector >= 0) [self actionChanged:button];
 }
 - (void)stickChanged:(AKGamepadStick *)stick {
     if (_visible && !_overlay.configuring) {
@@ -688,17 +825,67 @@ static const CGFloat AKJumpReachOuter = 146, AKJumpReachInner = 50, AKJumpReachA
     (void)note; _active = YES; _failed = NO; [self refresh];
 }
 - (void)deactivate:(NSNotification *)note {
-    (void)note; [_overlay finishConfiguration]; _active = NO; [self refresh];
+    (void)note; [self dismissPadMenu]; [_overlay finishConfiguration]; _active = NO; [self refresh];
 }
 - (void)setEnabled:(BOOL)enabled {
     _enabled = enabled; _failed = NO; [self refresh];
 }
 - (void)setKeyboardVisible:(BOOL)visible {
+    [self dismissPadMenu];
     _keyboardVisible = visible; [self refresh];
 }
 - (BOOL)configuring { return _overlay.configuring; }
+- (void)dismissPadMenu {
+    [_apbPopup removeFromSuperview];
+    _apbPopup = nil;
+}
+- (void)padChoice:(UIButton *)sender {
+    [self dismissPadMenu];
+    if (sender.tag == 0) {
+        self.enabled = !self.enabled;
+        [NSUserDefaults.standardUserDefaults setBool:!self.enabled forKey:@"APBPadOff"];
+    } else if (sender.tag == 1) {
+        if (self.visible) [self toggleSettings];
+    } else if (self.chatRequested) {
+        self.chatRequested();
+    }
+}
+- (void)showMenuFromButton:(UIButton *)button {
+    // Avoid presenting a UIKit context menu on the game's main thread.
+    if (_invalidated || self.configuring || _keyboardVisible || !_host) return;
+    [self dismissPadMenu];
+    [_overlay reset];
+    _apbPopup = [UIView new];
+    _apbPopup.frame = _host.bounds;
+    _apbPopup.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    _apbPopup.layer.zPosition = 4;
+    UIButton *outside = [UIButton buttonWithType:UIButtonTypeCustom];
+    outside.frame = _apbPopup.bounds;
+    outside.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    [_apbPopup addSubview:outside];
+    [outside addTarget:self action:@selector(dismissPadMenu) forControlEvents:UIControlEventTouchUpInside];
+    [_host addSubview:_apbPopup];
+    NSArray *titles = @[self.enabled ? @"Disable Touch Controls" : @"Enable Touch Controls",
+                        @"Customize Layout", @"Chat"];
+    for (NSInteger i = 0; i < 3; i++) {
+        UIButton *choice = [UIButton buttonWithType:UIButtonTypeCustom];
+        choice.frame = CGRectMake(CGRectGetMidX(_host.bounds)-120, CGRectGetMaxY(button.frame)+4+i*48, 240, 46);
+        choice.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin | UIViewAutoresizingFlexibleRightMargin;
+        choice.layer.cornerRadius = 10;
+        choice.backgroundColor = [UIColor colorWithWhite:.12 alpha:.98];
+        choice.tag = i;
+        choice.accessibilityIdentifier = @[@"apb.toggle", @"apb.customize", @"apb.chat"][i];
+        choice.enabled = i != 1 || self.visible;
+        [choice setTitle:titles[i] forState:UIControlStateNormal];
+        [choice setTitleColor:UIColor.grayColor forState:UIControlStateDisabled];
+        [choice addTarget:self action:@selector(padChoice:) forControlEvents:UIControlEventTouchUpInside];
+        [_apbPopup addSubview:choice];
+    }
+}
+
 - (void)toggleSettings { [_overlay toggleSettings]; }
 - (void)invalidate {
+    [self dismissPadMenu];
     [_overlay finishConfiguration];
     _invalidated = YES;
     [NSNotificationCenter.defaultCenter removeObserver:self];
