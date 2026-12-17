@@ -59,15 +59,20 @@ static inline int APBNextScale(int reported, int minimum, int target) {
 
 // A missing acknowledgement suspends further requests for this session.
 typedef struct {
-    int expected, serial;
+    int expected, serial, from;
+    int confirmed, lastFrom, lastTo;
     NSTimeInterval sent;
     BOOL failed;
 } APBExchange;
 
 static inline void APBAcknowledge(APBExchange *x, NSTimeInterval now, BOOL fresh, int serial, int reported) {
     if (!x->expected) return;
-    if (fresh && serial != x->serial && reported == x->expected) x->expected = 0;
-    else if (now-x->sent >= 2) {
+    if (fresh && serial != x->serial && reported == x->expected) {
+        x->confirmed++;
+        x->lastFrom = x->from;
+        x->lastTo = reported;
+        x->expected = 0;
+    } else if (now-x->sent >= 2) {
         x->failed = YES;
         x->expected = 0;
     }

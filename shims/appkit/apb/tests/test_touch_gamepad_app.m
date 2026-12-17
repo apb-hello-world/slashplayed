@@ -2,7 +2,8 @@
 // manual testing of Apple's real virtual controller. No game or network.
 #import <UIKit/UIKit.h>
 #import "../TouchGamepad.h"
-#import "../Thermal.h"
+// Include the shim as the app does so we can feed its private strip decoder.
+#include "../TouchGamepad.m"
 #import "../TouchGamepadLayout.h"
 #import "../TouchHaptics.h"
 #include <assert.h>
@@ -370,6 +371,44 @@ static void PairTap(UIControl *lb,UIControl *rb) {
     [lb sendActionsForControlEvents:UIControlEventTouchUpInside];
     [rb sendActionsForControlEvents:UIControlEventTouchUpInside];
 }
+static void TestBadge(void) {
+    NSUserDefaults *d = NSUserDefaults.standardUserDefaults;
+    [d setBool:YES forKey:@"APBThermalBadge"];
+    [d setBool:YES forKey:@"APBBridge"];
+    APBPerformance *monitor = [APBPerformance new];
+    UILabel *badge = APBMakeBadge();
+    monitor.badge = badge;
+    __block int requests=0;
+    monitor.qualityStep = ^(BOOL up) { assert(up); requests++; };
+    NSTimeInterval now=NSProcessInfo.processInfo.systemUptime;
+    APBReadStrip((uint8_t[]){80,55,60,0,1,1,0,0},now);
+    [monitor update:YES at:now fps:30];
+    assert(!requests && [badge.text containsString:@"30 FPS · Cap 60"] && [badge.text containsString:@"Scale ≤60% · Waiting"]);
+    APBReadStrip((uint8_t[]){65,54,60,40,0,1,0,6},now);
+    [monitor update:YES at:now fps:60];
+    assert(!requests && [badge.text containsString:@"F20 bound"]);
+    APBReadStrip((uint8_t[]){65,54,60,40,1,1,0,0},now);
+    [monitor update:YES at:now fps:60];
+    assert(requests==1 && [badge.text containsString:@"→65%"]);
+    APBReadStrip((uint8_t[]){65,54,65,40,1,1,0,0},now);
+    [monitor update:YES at:now+1 fps:60];
+    assert(requests==1 && ![badge.text containsString:@"✓"]);
+    APBReadStrip((uint8_t[]){65,54,65,40,1,1,1,0},now);
+    [monitor update:YES at:now+1.5 fps:60];
+    assert([badge.text containsString:@"Scale ≤65% · Live ✓1"]);
+    APBReadStrip((uint8_t[]){65,54,65,40,1,1,1,0},now-1);
+    [monitor render]; assert([badge.text containsString:@"Scale — · Waiting"]);
+    APBReadStrip((uint8_t[]){65,54,60,40,1,0,1,0},now);
+    [monitor update:YES at:now+2 fps:60];
+    [monitor update:YES at:now+5 fps:60];
+    assert(requests==2 && [badge.text containsString:@"Scale 60% · No reply"]);
+    for (NSString *line in @[@"120 FPS · Cap 120 · Critical",@"Scale ≤100% · F20 bound",@"Scale ≤100% · Live ✓1000"]) {
+        assert([line sizeWithAttributes:@{NSFontAttributeName:badge.font}].width < badge.bounds.size.width);
+    }
+    [d removeObjectForKey:@"APBBridge"]; [d removeObjectForKey:@"APBThermalBadge"];
+    apbReport.last=0;
+    puts("APB7_BADGE_PASS: passive, paused, requested, confirmed, stale, failed and badge width.");
+}
 static void TestBudget(void) {
     APBBudget b = {.high=60,.low=40,.ceiling=65,.floor=40,.fps=60,.quality=65};
     for (int i=0;i<9;i++) APBStep(&b,NSProcessInfoThermalStateFair,60,YES,YES);
@@ -401,6 +440,7 @@ static void TestBudget(void) {
 }
 static void TestAPB6(UIView *host, AKPreviewGamepad *manager) {
     TestBudget();
+    TestBadge();
     AKFixtureHostView *keyed=(id)host;
     keyed.recordsKeys=YES;
     AKFixtureTouch *touch=[AKFixtureTouch new];

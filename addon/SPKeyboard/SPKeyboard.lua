@@ -127,15 +127,27 @@ end
 
 -- Every frame: asking for the focus is cheap, and the keyboard should follow it at once. The strip
 -- changes only when the message does.
+-- Read-only Forever telemetry is available even without the optional
+-- controls add-on. The P marker can never authorize a quality step.
+local function passiveScale()
+    local get = C_CVar and C_CVar.GetCVar or GetCVar
+    local value = get and tonumber(get("renderScale") or "")
+    if not value or value <= 0 or value > 2 then return nil end
+    return string.char(80, 55, floor(value * 100 + .5), 0, 0,
+                       tonumber(get("DynamicRenderScale")) == 1 and 1 or 0, 0, 0)
+end
+local forever = GetBuildInfo and select(4, GetBuildInfo()) == 16001
 local status, nextScan = nil, 0
 strip:SetScript("OnUpdate", function()
     layout()
     local ok, msg = pcall(scan)
-    if ok and SlashplayedControlsStatus then
+    if ok and (forever or SlashplayedControlsStatus) then
         local now = GetTime()
         if now >= nextScan then
             nextScan = now + .20
-            status = SlashplayedControlsStatus()
+            local valid, data = pcall(SlashplayedControlsStatus or passiveScale)
+            if not valid or type(data) ~= "string" then valid, data = pcall(passiveScale) end
+            status = valid and type(data) == "string" and #data <= 8 and data or nil
         end
         if status then msg = msg .. string.rep(string.char(0), 11 - #msg) .. status end
     end

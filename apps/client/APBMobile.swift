@@ -113,7 +113,7 @@ private struct APBPerformance: View {
             if let plan = APBLaunch.profiles[profile] {
                 APBLimits(profile, plan).id(profile)
             }
-            Toggle("Show FPS and thermal status", isOn: $badge)
+            Toggle("Show FPS, cap, scale and heat", isOn: $badge)
             if !problem.isEmpty { Text(problem).foregroundStyle(.orange) }
             if !addonError.isEmpty { Text(addonError).foregroundStyle(.orange) }
         }

@@ -16,7 +16,7 @@ mkdir -p "$APP"
 SDK=$(xcrun --sdk iphonesimulator --show-sdk-path)
 xcrun --sdk iphonesimulator clang -target arm64-apple-ios17.0-simulator -isysroot "$SDK" -fobjc-arc -O1 -g \
     -Wall -Wextra -Werror -Wno-unused-parameter -Wno-deprecated-declarations \
-    shims/appkit/apb/TouchGamepad.m shims/appkit/apb/TouchGamepadLayout.m shims/appkit/apb/TouchHaptics.m \
+    shims/appkit/apb/TouchGamepadLayout.m shims/appkit/apb/TouchHaptics.m \
     shims/appkit/apb/AKHostLocalization.m shims/appkit/apb/tests/test_touch_gamepad_app.m \
     -framework Foundation -framework UIKit -framework GameController -framework CoreGraphics -framework QuartzCore -o "$APP/TouchGamepadFixture"
 cat > "$APP/Info.plist" <<'PLIST'

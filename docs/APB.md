@@ -20,9 +20,9 @@ On the full gamepad, tap LB and RB together twice. Start each pair within 180 ms
 
 During Forever, Slashplayed asks iOS to defer edge gestures and leaves the home indicator available. iOS handles the final gesture decision.
 
-## Performance and thermals in APB.6
+## Performance and thermals in APB.7
 
-Open **Settings → Performance & thermals · Forever** on the iPhone. Each profile remembers its own limits. Start with Performance, Intelligent mode on, and Show FPS and thermal status on. To let Slashplayed change graphics while playing, enable **Live quality control** before launching the game. This experimental feature ships separately from WolkaraRoue and is off by default.
+Open **Settings → Performance & thermals · Forever** on the iPhone. Each profile remembers its own limits. Start with Performance, Intelligent mode on, and Show FPS, cap, scale and heat on. To let Slashplayed change graphics while playing, enable **Live quality control** before launching the game. This experimental feature ships separately from WolkaraRoue and is off by default.
 
 | Profile | Preferred FPS | Display | WoW render scale |
 | --- | ---: | ---: | ---: |
@@ -36,6 +36,24 @@ Tap the gamepad icon → **Performance & Thermals** during play. The panel shows
 - Intelligent mode requests WoW’s built-in target FPS and dynamic render scale at launch. With live quality connected, sustained warmth, high heat or missed frame targets first lower the 3D ceiling in five-point steps. Once quality reaches the floor or live changes are unavailable, the native limiter steps down by 5 FPS toward the preferred floor. Critical heat overrides it with a 20 FPS target. Sustained cool, steady performance restores FPS first, then quality. Actual FPS can be lower. iOS thermal protections remain active.
 - **Live quality control** installs Slashplayed Controls. Leave **F15** (decrease) and **F20** (increase) free in WoW and other add-ons. After login, both SPKeyboard and Slashplayed Controls must be enabled. SPKeyboard reports status using its existing checksummed strip. The shim requests one step at a time using these function keys. Combat, keyboard focus, held keyboard modifiers or detected key bindings pause requests. An unconfirmed step disables further requests until relaunch. If the panel reports a missing add-on, check both add-ons and the launcher setting. Keep live control off if these keys have another use. This feature needs in-world testing on each client build.
 - Use **Use my settings** and relaunch to restore saved graphics values. APB manages useMaxFPS, maxFPS, renderScale, useTargetFPS, targetFPS, DynamicRenderScaleMin and DynamicRenderScale. Changes made to those values while managed can be overwritten. Existing APB.5 backups are extended. Reset Game Settings discards the backup. The display override lasts for the game process and respects an explicit developer SP_SCALE.
+
+### Checking for a live graphics change
+
+On APB.7 the first overlay line shows measured FPS, the requested Slashplayed cap and the thermal state. **30 FPS · Cap 55 · Warm** means Slashplayed is requesting a ceiling of 55 while measuring 30. It does not establish why the game is delivering fewer frames.
+
+The second line reads WoW’s renderScale setting through SPKeyboard. **Scale ≤65%** means 65% is the upper limit for dynamic scaling. **Scale 65%** means dynamic scaling is off. **Scale —** means there is no recent reading. The value is independent of the quality the native controller would like to request.
+
+| Indicator | Meaning |
+| --- | --- |
+| Ready | The add-on is reporting and available. No change confirmed yet. |
+| →60% | Slashplayed requested 60% and is waiting for confirmation. |
+| Live ✓2 | Two requests have been confirmed this session. Open Performance & Thermals for the last before and after values. |
+| Add-on off / Waiting | Live control is disabled or no recent control report arrived. Check the launcher setting and both add-ons. |
+| Combat / Typing / Modifier / Loading | The add-on has paused quality changes. |
+| F15 bound / F20 bound | A required key has another binding. |
+| No reply | A requested change was not confirmed within two seconds. Further requests stop until relaunch. |
+
+To check the connection, start with the Performance defaults and wait for Ready at 65% outside combat. In Performance & Thermals, lower Max scale once to 60%. Look for Live ✓1 and a confirmed 65% → 60% in the panel. Restore Max scale afterward. With the default limits, continuous Warm readings normally trigger a step after ten active samples. An already-lower ceiling, blocked requests or a missing add-on can change that behavior.
 
 ## Clicking a thumbstick
 

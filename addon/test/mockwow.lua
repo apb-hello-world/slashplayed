@@ -122,6 +122,11 @@ if focusMode then
     expected = { { 250, 200, 100, 10 } }
 end
 
+if arg[4] == "passive" then
+    function GetBuildInfo() return "", "", "", 16001 end
+    function GetTime() return 1 end
+    function GetCVar(key) return key == "renderScale" and "0.65" or "1" end
+end
 if arg[4] == "controls" then
     function Frame:EnableKeyboard() end
     function Frame:SetPropagateKeyboardInput(value) assert(value) end
@@ -138,19 +143,23 @@ if arg[4] == "controls" then
     function GetTime() return 1 end
     dofile("../SlashplayedControls/Core.lua")
     local key = frames[#frames].scripts.OnKeyDown
-    local function check(scale, ready, serial)
-        assert(SlashplayedControlsStatus() == string.char(65,54,scale,40,ready,1,serial))
+    local function check(scale, ready, serial, reason)
+        assert(SlashplayedControlsStatus() == string.char(65,54,scale,40,ready,1,serial,reason or 0))
     end
     check(65,1,0)
     key(nil,"F15"); check(60,1,1)
     denied=true; key(nil,"F15"); check(60,1,1); denied=false
-    bound=true; key(nil,"F15"); check(60,0,1); bound=false
-    combat=true; key(nil,"F20"); check(60,0,1); combat=false
-    modifier=true; key(nil,"F20"); check(60,0,1); modifier=false
-    focus=editBox; key(nil,"F20"); check(60,0,1); focus=nil
+    bound=true; key(nil,"F15"); check(60,0,1,6); bound=false
+    combat=true; key(nil,"F20"); check(60,0,1,1); combat=false
+    modifier=true; key(nil,"F20"); check(60,0,1,3); modifier=false
+    focus=editBox; key(nil,"F20"); check(60,0,1,2); focus=nil
     key(nil,"F20"); check(65,1,2)
     for _=1,7 do key(nil,"F15") end
     check(40,1,7)
+    -- A graphics update can become visible on the next poll.
+    denied=true; key(nil,"F20"); check(40,1,7)
+    vars.renderScale=.45; check(45,1,8); check(45,1,8)
+    denied=false; key(nil,"F15"); check(40,1,9)
 end
 
 dofile(arg[1])

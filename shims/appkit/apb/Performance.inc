@@ -4,20 +4,35 @@ static _Atomic int apbFPS, apbFrames;
 static struct {
     NSTimeInterval last;
     int scale, floor, serial;
-    BOOL ready, dynamic;
+    NSUInteger reason;
+    BOOL ready, dynamic, controls;
 } apbReport;
 
 static inline void APBReadStrip(const uint8_t *p, NSTimeInterval now) {
-    if (p[0] != 'A' || p[1] != '6' || p[2] < 35 || p[2] > 100 || p[3] > 100) {
+    BOOL controls = p[0] == 'A' && p[1] == '6' && p[2] >= 35 && p[2] <= 100 && p[3] <= 100;
+    BOOL passive = p[0] == 'P' && p[1] == '7' && p[2] > 0 && p[2] <= 200;
+    if (!controls && !passive) {
         apbReport.last = 0;
         return;
     }
     apbReport.last = now;
     apbReport.scale = p[2];
     apbReport.floor = p[3];
-    apbReport.ready = p[4] == 1;
+    apbReport.controls = controls;
+    apbReport.ready = controls && p[4] == 1;
+    apbReport.reason = p[7];
     apbReport.dynamic = p[5] == 1;
     apbReport.serial = p[6];
+}
+
+static UILabel *APBMakeBadge(void) {
+    UILabel *badge = [[UILabel alloc] initWithFrame:CGRectMake(51,2,158,40)];
+    badge.layer.cornerRadius = 8; badge.clipsToBounds = YES;
+    badge.textAlignment = NSTextAlignmentCenter;
+    badge.numberOfLines = 2;
+    badge.font = [UIFont monospacedDigitSystemFontOfSize:11 weight:UIFontWeightSemibold];
+    badge.backgroundColor = [UIColor colorWithWhite:0 alpha:.75];
+    return badge;
 }
 
 @interface APBPerformance : NSObject
@@ -70,16 +85,19 @@ static inline void APBReadStrip(const uint8_t *p, NSTimeInterval now) {
     return self;
 }
 - (BOOL)fresh {
-    return _live && apbReport.last && NSProcessInfo.processInfo.systemUptime-apbReport.last < .45;
+    return apbReport.last && NSProcessInfo.processInfo.systemUptime-apbReport.last < .45;
 }
 - (void)sample:(BOOL)active {
     NSTimeInterval now = NSProcessInfo.processInfo.systemUptime;
     double elapsed = now-_last;
     int frames = atomic_exchange(&apbFrames,0);
-    _measured = elapsed > 0 && elapsed < 3 ? frames/elapsed : 0;
     _last = now;
+    [self update:active at:now fps:elapsed > 0 && elapsed < 3 ? frames/elapsed : 0];
+}
+- (void)update:(BOOL)active at:(NSTimeInterval)now fps:(double)fps {
+    _measured = fps;
     if (_managed && active) {
-        BOOL fresh = [self fresh];
+        BOOL fresh = _live && apbReport.controls && [self fresh];
         APBAcknowledge(&_exchange,now,fresh,apbReport.serial,apbReport.scale);
         BOOL linked = fresh && apbReport.ready && !_exchange.failed && _qualityStep;
         NSProcessInfoThermalState state = NSProcessInfo.processInfo.thermalState;
@@ -93,7 +111,10 @@ static inline void APBReadStrip(const uint8_t *p, NSTimeInterval now) {
         if (linked && !_exchange.expected && _measured) {
             int next = APBNextScale(apbReport.scale,apbReport.floor,_budget.quality);
             if (next) {
-                _exchange = (APBExchange){.expected=next, .serial=apbReport.serial, .sent=now};
+                _exchange.expected = next;
+                _exchange.from = apbReport.scale;
+                _exchange.serial = apbReport.serial;
+                _exchange.sent = now;
                 _qualityStep(next > apbReport.scale);
             }
         }
@@ -106,18 +127,41 @@ static inline void APBReadStrip(const uint8_t *p, NSTimeInterval now) {
     NSString *fps = _measured ? [NSString stringWithFormat:@"%.0f FPS",_measured] : @"– FPS";
     BOOL badge = [NSUserDefaults.standardUserDefaults boolForKey:@"APBThermalBadge"];
     _badge.hidden = !badge;
-    _badge.text = [NSString stringWithFormat:@"%@ · %@",fps,heat];
+    BOOL fresh = [self fresh];
+    NSString *scale = fresh ? [NSString stringWithFormat:@"Scale %@%d%%",apbReport.dynamic ? @"≤" : @"",apbReport.scale] : @"Scale —";
+    NSString *cap = _managed ? [NSString stringWithFormat:@"Cap %d",MIN(_launchCap,_budget.fps)] : @"Cap off";
+    NSString *link, *detail;
+    if (!_managed || !_live) {
+        link = @"Add-on off";
+        detail = !_managed ? @"Select a profile in launcher Settings to manage performance." :
+            @"Live control off · Check Live quality control in launcher Settings";
+    } else if (_exchange.failed) {
+        link = @"No reply";
+        detail = [NSString stringWithFormat:@"No confirmation from %d%% · FPS only until relaunch",_exchange.from];
+    } else if (!fresh || !apbReport.controls) {
+        link = @"Waiting";
+        detail = fresh ? @"Scale only · Check Slashplayed Controls in AddOns" :
+                         @"Waiting for SPKeyboard and Slashplayed Controls";
+    } else if (!apbReport.ready) {
+        NSArray *reasons = @[@"Paused",@"Combat",@"Typing",@"Modifier",@"Loading",@"F15 bound",@"F20 bound"];
+        link = reasons[apbReport.reason < reasons.count ? apbReport.reason : 0];
+        detail = [NSString stringWithFormat:@"Live quality paused · %@",link];
+    } else if (_exchange.expected) {
+        link = [NSString stringWithFormat:@"→%d%%",_exchange.expected];
+        detail = [NSString stringWithFormat:@"Waiting for WoW to confirm %d%%",_exchange.expected];
+    } else {
+        link = _exchange.confirmed ? [NSString stringWithFormat:@"Live ✓%d",_exchange.confirmed] : @"Ready";
+        detail = [NSString stringWithFormat:@"Connected · Dynamic scale %@ · Intelligent %@",
+                  apbReport.dynamic ? @"on" : @"off",_adaptive ? @"on" : @"off"];
+    }
+    _badge.text = [NSString stringWithFormat:@"%@ · %@ · %@\n%@ · %@",fps,cap,heat,scale,link];
     _badge.textColor = @[UIColor.systemGreenColor,UIColor.systemYellowColor,UIColor.systemOrangeColor,UIColor.systemRedColor][state];
     if (!_sheet) return;
-    NSString *scale = [self fresh] ? [NSString stringWithFormat:@"%d%% ceiling",apbReport.scale] : @"";
-    _status.text = _managed ? [NSString stringWithFormat:@"%@  ·  %@  ·  Cap %d  %@",fps,heat,MIN(_launchCap,_budget.fps),scale] :
-                               [NSString stringWithFormat:@"%@  ·  %@",fps,heat];
-    _detail.text = !_managed ? @"Select a profile in launcher Settings to manage performance." :
-        !_live ? @"Native cap live · Enable live quality in launcher Settings" :
-        _exchange.failed ? @"Quality step unconfirmed · FPS control only until relaunch" :
-        ![self fresh] ? @"Waiting for add-on · FPS control available" :
-        !apbReport.ready ? @"Quality paused · Check combat, typing or bound keys" :
-        apbReport.dynamic ? @"Live quality connected · WoW dynamic scale on" : @"Live quality connected · WoW dynamic scale off";
+    _status.text = [NSString stringWithFormat:@"%@  ·  %@  ·  %@  ·  %@",fps,heat,cap,scale];
+    if (_exchange.confirmed)
+        detail = [detail stringByAppendingFormat:@" · Last confirmed %d%% → %d%% (×%d)",
+                  _exchange.lastFrom,_exchange.lastTo,_exchange.confirmed];
+    _detail.text = detail;
     [_smart setTitle:_adaptive ? @"Intelligent · On" : @"Intelligent · Off" forState:0];
     [_showBadge setTitle:badge ? @"Overlay · On" : @"Overlay · Off" forState:0];
     int values[] = {_budget.high,_budget.low,_budget.ceiling,_budget.floor};

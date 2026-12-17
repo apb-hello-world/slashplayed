@@ -50,11 +50,7 @@
     __weak SPInputView *host = self;
     [self.window.rootViewController setNeedsUpdateOfHomeIndicatorAutoHidden];
     [self.window.rootViewController setNeedsUpdateOfScreenEdgesDeferringSystemGestures];
-    _apbHeat = [[UILabel alloc] initWithFrame:CGRectMake(50,10,112,24)];
-    _apbHeat.layer.cornerRadius = 8; _apbHeat.clipsToBounds = YES;
-    _apbHeat.textAlignment = NSTextAlignmentCenter;
-    _apbHeat.font = [UIFont boldSystemFontOfSize:12];
-    _apbHeat.backgroundColor = [UIColor colorWithWhite:0 alpha:.75];
+    _apbHeat = APBMakeBadge();
     [_apbButton addSubview:_apbHeat];
     [_apbPad showStatsOn:_apbHeat qualityStep:^(BOOL up) {
         if (up) sp_kb_press(0x5A, @"\uF717", NO);
